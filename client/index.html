@@ -1,0 +1,1156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Surds — Spatial Viewer</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #0a0a0f; color: #c8c8d0; font-family: 'Courier New', monospace; overflow: hidden; }
+
+#canvas { position: fixed; top: 0; left: 0; width: 100%; height: 100%; }
+
+/* ── HUD overlay ─────────────────────────────────────────── */
+#hud {
+    position: fixed; top: 0; left: 0; right: 0;
+    display: flex; gap: 12px; padding: 10px 14px;
+    background: rgba(10,10,15,0.85); border-bottom: 1px solid #1a1a2e;
+    font-size: 11px; z-index: 10; flex-wrap: wrap; align-items: center;
+}
+#hud .group {
+    display: flex; gap: 6px; align-items: center;
+    padding: 0 10px; border-right: 1px solid #1a1a2e;
+}
+#hud .group:last-child { border-right: none; }
+#hud label { color: #666; }
+#hud .val { color: #4fc3f7; font-weight: bold; }
+#hud .warn { color: #ff9800; }
+
+/* ── Side panel ──────────────────────────────────────────── */
+#panel {
+    position: fixed; top: 44px; right: 0; width: 320px; bottom: 0;
+    background: rgba(10,10,15,0.92); border-left: 1px solid #1a1a2e;
+    overflow-y: auto; z-index: 10; font-size: 11px;
+    padding: 12px; display: flex; flex-direction: column; gap: 12px;
+}
+#panel h3 {
+    color: #4fc3f7; font-size: 12px; margin-bottom: 4px;
+    border-bottom: 1px solid #1a1a2e; padding-bottom: 4px;
+}
+#panel .section { background: rgba(20,20,30,0.6); padding: 8px; border-radius: 4px; }
+
+.btn {
+    background: #1a1a2e; color: #4fc3f7; border: 1px solid #2a2a4e;
+    padding: 4px 10px; border-radius: 3px; cursor: pointer; font-family: inherit;
+    font-size: 11px;
+}
+.btn:hover { background: #2a2a4e; }
+.btn.active { background: #4fc3f7; color: #0a0a0f; }
+
+input[type="range"] { width: 100%; accent-color: #4fc3f7; }
+select, input[type="text"] {
+    background: #0a0a0f; color: #c8c8d0; border: 1px solid #2a2a4e;
+    padding: 3px 6px; border-radius: 3px; font-family: inherit; font-size: 11px;
+    width: 100%;
+}
+
+#log {
+    position: fixed; bottom: 0; left: 0; right: 320px; height: 120px;
+    background: rgba(10,10,15,0.92); border-top: 1px solid #1a1a2e;
+    overflow-y: auto; font-size: 10px; padding: 6px 10px; z-index: 10;
+}
+#log .entry { padding: 1px 0; }
+#log .entry.info { color: #4fc3f7; }
+#log .entry.warn { color: #ff9800; }
+#log .entry.err  { color: #f44336; }
+#log .entry.data { color: #66bb6a; }
+
+.row { display: flex; gap: 6px; align-items: center; margin: 3px 0; }
+.row label { min-width: 80px; color: #666; }
+
+#chunk-list {
+    max-height: 200px; overflow-y: auto; font-size: 10px;
+    background: #050508; padding: 4px; border-radius: 3px;
+}
+.chunk-entry {
+    display: flex; justify-content: space-between; padding: 1px 4px;
+    border-bottom: 1px solid #0a0a0f;
+}
+.chunk-entry:hover { background: #1a1a2e; }
+.chunk-near { color: #66bb6a; }
+.chunk-mid  { color: #ffb74d; }
+.chunk-far  { color: #ef5350; }
+.layer-toggle { display: flex; gap: 6px; align-items: center; padding: 2px 0; }
+.layer-toggle input { accent-color: #4fc3f7; }
+.detail-bar { display: flex; gap: 1px; margin: 4px 0; }
+.detail-bar .seg { flex: 1; height: 6px; border-radius: 2px; }
+.detail-bar .seg.active { background: #4fc3f7; }
+.detail-bar .seg.empty  { background: #1a1a2e; }
+</style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+
+<!-- HUD bar -->
+<div id="hud">
+    <div class="group">
+        <label>WS:</label><span id="hud-ws" class="val">disconnected</span>
+    </div>
+    <div class="group">
+        <label>chunks:</label><span id="hud-chunks" class="val">0</span>
+        <label>pts:</label><span id="hud-points" class="val">0</span>
+    </div>
+    <div class="group">
+        <label>cached:</label><span id="hud-cached" class="val">0</span>
+        <label>evicted:</label><span id="hud-evicted" class="val">0</span>
+    </div>
+    <div class="group">
+        <label>fps:</label><span id="hud-fps" class="val">0</span>
+    </div>
+    <div class="group">
+        <label>cam:</label><span id="hud-cam" class="val">0, 0, 0</span>
+    </div>
+    <div class="group">
+        <label>osm:</label><span id="hud-osm" class="val">-</span>
+    </div>
+</div>
+
+<!-- Side panel -->
+<div id="panel">
+    <div class="section">
+        <h3>Connection</h3>
+        <div class="row">
+            <label>Server:</label>
+            <input type="text" id="server-url" value="ws://localhost:8080/ws">
+        </div>
+        <div class="row" style="margin-top:6px;">
+            <button class="btn" id="btn-connect">Connect</button>
+            <button class="btn" id="btn-disconnect">Disconnect</button>
+        </div>
+    </div>
+
+    <div class="section">
+        <h3>Scope</h3>
+        <div class="row">
+            <label>Building:</label>
+            <input type="text" id="scope-building" placeholder="(global)">
+        </div>
+        <div class="row">
+            <label>Floor:</label>
+            <input type="text" id="scope-floor" placeholder="(all)">
+        </div>
+        <div class="row" style="margin-top:4px;">
+            <button class="btn" id="btn-scope">Apply Scope</button>
+        </div>
+    </div>
+
+    <div class="section">
+        <h3>LOD Control</h3>
+        <div class="row">
+            <label>Budget:</label>
+            <input type="range" id="lod-budget" min="4" max="256" value="64">
+            <span id="lod-budget-val" class="val">64</span>
+        </div>
+        <div class="row">
+            <label>Point size:</label>
+            <input type="range" id="point-size" min="1" max="10" value="2">
+            <span id="point-size-val" class="val">2</span>
+        </div>
+        <div class="row">
+            <label>Near band:</label>
+            <input type="range" id="band-near" min="1" max="30" value="5">
+            <span id="band-near-val" class="val">5m</span>
+        </div>
+        <div class="row">
+            <label>Far band:</label>
+            <input type="range" id="band-far" min="20" max="500" value="100">
+            <span id="band-far-val" class="val">100m</span>
+        </div>
+    </div>
+
+    <div class="section">
+        <h3>Camera</h3>
+        <div class="row">
+            <label>Speed:</label>
+            <input type="range" id="cam-speed" min="1" max="50" value="10">
+            <span id="cam-speed-val" class="val">10</span>
+        </div>
+        <div class="row">
+            <button class="btn" id="btn-reset-cam">Reset Camera</button>
+            <button class="btn" id="btn-top-view">Top View</button>
+        </div>
+    </div>
+
+    <div class="section">
+        <h3>Visible Chunks</h3>
+        <div id="chunk-list"></div>
+    </div>
+
+    <div class="section">
+        <h3>OSM Base Layer</h3>
+        <div class="row">
+            <label>Lat:</label>
+            <input type="text" id="osm-lat" placeholder="37.7749" style="width:80px">
+            <label>Lon:</label>
+            <input type="text" id="osm-lon" placeholder="-122.4194" style="width:80px">
+        </div>
+        <div class="row">
+            <label>Radius:</label>
+            <input type="range" id="osm-radius" min="0.1" max="5" step="0.1" value="0.5">
+            <span id="osm-radius-val" class="val">0.5km</span>
+        </div>
+        <div class="row" style="margin-top:4px;">
+            <button class="btn" id="btn-osm-fetch">Fetch OSM</button>
+            <button class="btn" id="btn-osm-clear">Clear Map</button>
+        </div>
+        <div class="row">
+            <span id="osm-status" style="color:#666; font-size:10px;">No map loaded</span>
+        </div>
+        <h3 style="margin-top:8px;">Layers</h3>
+        <div class="layer-toggle"><input type="checkbox" id="layer-buildings" checked><label>Buildings</label></div>
+        <div class="layer-toggle"><input type="checkbox" id="layer-roads" checked><label>Roads</label></div>
+        <div class="layer-toggle"><input type="checkbox" id="layer-pois" checked><label>POIs</label></div>
+        <div class="layer-toggle"><input type="checkbox" id="layer-heatmap"><label>Movement Heatmap</label></div>
+        <div class="layer-toggle"><input type="checkbox" id="layer-points" checked><label>Point Cloud</label></div>
+    </div>
+
+    <div class="section">
+        <h3>Building Detail</h3>
+        <div class="row">
+            <label>Building:</label>
+            <input type="text" id="detail-building-id" placeholder="building id">
+        </div>
+        <div class="row" style="margin-top:4px;">
+            <button class="btn" id="btn-detail-fetch">Get Progressive Data</button>
+        </div>
+        <div id="detail-info" style="font-size:10px; margin-top:4px;"></div>
+    </div>
+
+    <div class="section">
+        <h3>REST Tools</h3>
+        <div class="row">
+            <button class="btn" id="btn-octree-stats">Octree Stats</button>
+            <button class="btn" id="btn-world-tree">World Tree</button>
+        </div>
+        <div class="row">
+            <button class="btn" id="btn-load-cloud">Load Full Cloud</button>
+        </div>
+        <div class="row">
+            <button class="btn" id="btn-osm-tiles">List OSM Tiles</button>
+            <button class="btn" id="btn-osm-links">OSM Links</button>
+        </div>
+    </div>
+</div>
+
+<!-- Log -->
+<div id="log"></div>
+
+<script type="importmap">
+{
+    "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ════════════════════════════════════════════════════════════════
+// STATE
+// ════════════════════════════════════════════════════════════════
+
+const state = {
+    ws: null,
+    connected: false,
+    chunks: new Map(),       // chunk_id → { points: THREE.Points, depth, targetDepth }
+    totalPoints: 0,
+    cachedCount: 0,
+    evictedCount: 0,
+    manifest: [],
+    poseInterval: null,
+    fps: 0,
+    frameCount: 0,
+    lastFpsTime: performance.now(),
+    // OSM layer
+    osm: {
+        tileId: null,
+        buildingMeshes: [],   // THREE.Mesh[]
+        roadLines: [],        // THREE.Line[]
+        poiSprites: [],       // THREE.Sprite[]
+        heatmapMeshes: [],    // THREE.Mesh[]
+        group: null,          // THREE.Group for all OSM objects
+        buildingCount: 0,
+        roadCount: 0,
+        poiCount: 0,
+    }
+};
+
+// ════════════════════════════════════════════════════════════════
+// THREE.JS SETUP
+// ════════════════════════════════════════════════════════════════
+
+const canvas = document.getElementById('canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setClearColor(0x0a0a0f);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x0a0a0f, 0.008);
+
+const camera = new THREE.PerspectiveCamera(90, window.innerWidth / window.innerHeight, 0.1, 1000);
+camera.position.set(0, 10, 20);
+
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.rotateSpeed = 0.6;
+controls.zoomSpeed = 1.2;
+
+// Grid
+const grid = new THREE.GridHelper(200, 100, 0x1a1a2e, 0x0f0f1a);
+scene.add(grid);
+
+// Axes
+const axes = new THREE.AxesHelper(5);
+scene.add(axes);
+
+// Origin marker
+const originGeo = new THREE.SphereGeometry(0.15, 16, 16);
+const originMat = new THREE.MeshBasicMaterial({ color: 0x4fc3f7 });
+scene.add(new THREE.Mesh(originGeo, originMat));
+
+// Point material — color by depth
+function makePointMaterial(size, depth) {
+    // Near (high depth) = green, mid = yellow, far (low depth) = red
+    const t = Math.min(depth / 8, 1);
+    const r = Math.floor((1 - t) * 255);
+    const g = Math.floor(t * 200 + 55);
+    const b = Math.floor(t * 100);
+    const color = (r << 16) | (g << 8) | b;
+
+    return new THREE.PointsMaterial({
+        size: size * (0.5 + t * 0.5),
+        color,
+        sizeAttenuation: true,
+        transparent: true,
+        opacity: 0.6 + t * 0.4,
+    });
+}
+
+// ════════════════════════════════════════════════════════════════
+// LOGGING
+// ════════════════════════════════════════════════════════════════
+
+const logEl = document.getElementById('log');
+function log(msg, level = 'info') {
+    const el = document.createElement('div');
+    el.className = `entry ${level}`;
+    const ts = new Date().toLocaleTimeString('en', { hour12: false });
+    el.textContent = `[${ts}] ${msg}`;
+    logEl.appendChild(el);
+    if (logEl.children.length > 200) logEl.removeChild(logEl.firstChild);
+    logEl.scrollTop = logEl.scrollHeight;
+}
+
+// ════════════════════════════════════════════════════════════════
+// CHUNK MANAGEMENT
+// ════════════════════════════════════════════════════════════════
+
+function addChunkPoints(chunkId, depth, positions) {
+    // Remove existing if upgrading
+    removeChunk(chunkId, true);
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.computeBoundingSphere();
+
+    const ptSize = parseFloat(document.getElementById('point-size').value);
+    const mat = makePointMaterial(ptSize, depth);
+    const points = new THREE.Points(geo, mat);
+    points.userData.chunkId = chunkId;
+
+    scene.add(points);
+    state.chunks.set(chunkId, { points, depth, count: positions.length / 3 });
+    state.totalPoints += positions.length / 3;
+    state.cachedCount = state.chunks.size;
+}
+
+function removeChunk(chunkId, silent = false) {
+    const entry = state.chunks.get(chunkId);
+    if (!entry) return;
+    scene.remove(entry.points);
+    entry.points.geometry.dispose();
+    entry.points.material.dispose();
+    state.totalPoints -= entry.count;
+    state.chunks.delete(chunkId);
+    if (!silent) state.evictedCount++;
+}
+
+function clearAllChunks() {
+    for (const [id] of state.chunks) removeChunk(id, true);
+    state.totalPoints = 0;
+    state.cachedCount = 0;
+}
+
+// ════════════════════════════════════════════════════════════════
+// BINARY PARSING
+// ════════════════════════════════════════════════════════════════
+
+function parseBinaryMessage(buffer) {
+    const view = new DataView(buffer);
+    const type = view.getUint8(0);
+
+    // 0x02 = float32 chunk
+    if (type === 0x02) {
+        const chunkId = Number(view.getBigUint64(1, true));
+        const depth = view.getUint8(9);
+        const count = view.getUint32(10, true);
+        const positions = new Float32Array(buffer, 14, count * 3);
+        addChunkPoints(chunkId, depth, Array.from(positions));
+        return { type: 'chunk', chunkId, depth, count };
+    }
+
+    // 0x03 = quantized uint16 chunk
+    if (type === 0x03) {
+        const chunkId = Number(view.getBigUint64(1, true));
+        const depth = view.getUint8(9);
+        const minX = view.getFloat32(10, true);
+        const minY = view.getFloat32(14, true);
+        const minZ = view.getFloat32(18, true);
+        const maxX = view.getFloat32(22, true);
+        const maxY = view.getFloat32(26, true);
+        const maxZ = view.getFloat32(30, true);
+        const count = view.getUint32(34, true);
+
+        // Dequantize
+        const positions = [];
+        const rangeX = maxX - minX;
+        const rangeY = maxY - minY;
+        const rangeZ = maxZ - minZ;
+
+        for (let i = 0; i < count; i++) {
+            const off = 38 + i * 6;
+            const qx = view.getUint16(off, true);
+            const qy = view.getUint16(off + 2, true);
+            const qz = view.getUint16(off + 4, true);
+            positions.push(
+                minX + (qx / 65535) * rangeX,
+                minY + (qy / 65535) * rangeY,
+                minZ + (qz / 65535) * rangeZ
+            );
+        }
+
+        addChunkPoints(chunkId, depth, positions);
+        return { type: 'chunk_q16', chunkId, depth, count };
+    }
+
+    // Legacy: [uint32 count][float32 xyz ...]
+    if (buffer.byteLength >= 4) {
+        const count = view.getUint32(0, true);
+        if (buffer.byteLength === 4 + count * 12) {
+            const positions = new Float32Array(buffer, 4, count * 3);
+            addChunkPoints(0, 4, Array.from(positions));
+            return { type: 'legacy', count };
+        }
+    }
+
+    return null;
+}
+
+// ════════════════════════════════════════════════════════════════
+// WEBSOCKET
+// ════════════════════════════════════════════════════════════════
+
+function connect() {
+    const url = document.getElementById('server-url').value;
+    if (state.ws) disconnect();
+
+    log(`Connecting to ${url}...`);
+    state.ws = new WebSocket(url);
+    state.ws.binaryType = 'arraybuffer';
+
+    state.ws.onopen = () => {
+        state.connected = true;
+        document.getElementById('hud-ws').textContent = 'connected';
+        document.getElementById('hud-ws').className = 'val';
+        log('WebSocket connected', 'info');
+
+        // Start sending pose updates
+        state.poseInterval = setInterval(sendPose, 100);
+    };
+
+    state.ws.onclose = () => {
+        state.connected = false;
+        document.getElementById('hud-ws').textContent = 'disconnected';
+        document.getElementById('hud-ws').className = 'val warn';
+        log('WebSocket closed', 'warn');
+        if (state.poseInterval) clearInterval(state.poseInterval);
+    };
+
+    state.ws.onerror = (e) => {
+        log('WebSocket error', 'err');
+    };
+
+    state.ws.onmessage = (evt) => {
+        if (evt.data instanceof ArrayBuffer) {
+            const result = parseBinaryMessage(evt.data);
+            if (result) {
+                if (result.type === 'chunk' || result.type === 'chunk_q16') {
+                    log(`chunk ${result.chunkId} d=${result.depth} ${result.count}pts` +
+                        (result.type === 'chunk_q16' ? ' [Q16]' : ''), 'data');
+                }
+            }
+        } else {
+            // JSON text message
+            try {
+                const msg = JSON.parse(evt.data);
+                handleJsonMessage(msg);
+            } catch (e) {
+                log(`Bad JSON: ${evt.data.substring(0, 80)}`, 'warn');
+            }
+        }
+
+        updateHud();
+    };
+}
+
+function disconnect() {
+    if (state.ws) {
+        state.ws.close();
+        state.ws = null;
+    }
+    if (state.poseInterval) {
+        clearInterval(state.poseInterval);
+        state.poseInterval = null;
+    }
+    state.connected = false;
+}
+
+function handleJsonMessage(msg) {
+    if (msg.type === 'manifest') {
+        state.manifest = msg.chunks || [];
+        updateChunkList();
+        log(`manifest: ${state.manifest.length} chunks, +${msg.add_count || 0} -${msg.evict_count || 0} ~${msg.upgrade_count || 0}`, 'info');
+    }
+    else if (msg.type === 'evict') {
+        const ids = msg.chunks || [];
+        for (const id of ids) removeChunk(id);
+        log(`evicted ${ids.length} chunks`, 'warn');
+    }
+    else if (msg.type === 'config_ack') {
+        log('config acknowledged', 'info');
+    }
+}
+
+function sendPose() {
+    if (!state.connected || !state.ws) return;
+
+    const pos = camera.position;
+    const q = camera.quaternion;
+
+    state.ws.send(JSON.stringify({
+        type: 'pose',
+        x: pos.x, y: pos.y, z: pos.z,
+        qw: q.w, qx: q.x, qy: q.y, qz: q.z
+    }));
+}
+
+function sendConfig() {
+    if (!state.connected || !state.ws) return;
+
+    const building = document.getElementById('scope-building').value.trim();
+    const floor = document.getElementById('scope-floor').value.trim();
+    const budget = parseInt(document.getElementById('lod-budget').value);
+    const nearBand = parseFloat(document.getElementById('band-near').value);
+    const farBand = parseFloat(document.getElementById('band-far').value);
+
+    const config = {
+        type: 'config',
+        max_chunks: budget,
+        lod_bands: [
+            { distance: nearBand, depth: 8 },
+            { distance: nearBand * 3, depth: 6 },
+            { distance: farBand * 0.4, depth: 4 },
+            { distance: farBand, depth: 2 },
+            { distance: 1e9, depth: 1 }
+        ]
+    };
+
+    if (building) config.building_id = building;
+    if (floor) config.floor_id = floor;
+
+    state.ws.send(JSON.stringify(config));
+    clearAllChunks();
+    log(`config sent: budget=${budget}, near=${nearBand}m, far=${farBand}m`, 'info');
+}
+
+function fetchChunks(ids) {
+    if (!state.connected || !state.ws) return;
+    state.ws.send(JSON.stringify({ type: 'fetch', chunks: ids }));
+    log(`fetch requested: ${ids.length} chunks`, 'info');
+}
+
+// ════════════════════════════════════════════════════════════════
+// REST TOOLS
+// ════════════════════════════════════════════════════════════════
+
+const baseUrl = () => {
+    const wsUrl = document.getElementById('server-url').value;
+    return wsUrl.replace('ws://', 'http://').replace('wss://', 'https://').replace('/ws', '');
+};
+
+async function fetchOctreeStats() {
+    try {
+        const res = await fetch(`${baseUrl()}/octree/stats`);
+        const data = await res.json();
+        log(`octree: ${data.total_nodes} nodes, ${data.leaf_nodes} leaves, ${data.total_points} pts`, 'data');
+        log(`  depths: ${JSON.stringify(data.nodes_by_depth)}`, 'data');
+        for (const b of data.lod_bands)
+            log(`  band: <${b.max_distance}m → depth ${b.max_depth}`, 'data');
+    } catch (e) { log(`octree stats failed: ${e.message}`, 'err'); }
+}
+
+async function fetchWorldTree() {
+    try {
+        const res = await fetch(`${baseUrl()}/world/tree`);
+        const data = await res.json();
+        log(`world tree: cloud=${data.global_cloud_loaded}, slam_nodes=${data.slam_nodes}, readings=${data.total_readings}`, 'data');
+        const h = data.hierarchy;
+        for (const [cid, c] of Object.entries(h)) {
+            log(`  ${c.name} (${c.iso})`, 'data');
+            for (const [sid, s] of Object.entries(c.states || {}))
+                for (const [ctid, ct] of Object.entries(s.cities || {}))
+                    for (const [stid, st] of Object.entries(ct.sites || {}))
+                        for (const b of st.buildings || [])
+                            log(`    ${ct.name} > ${st.name} > ${b.name} (${b.floors?.length || 0} floors)`, 'data');
+        }
+    } catch (e) { log(`world tree failed: ${e.message}`, 'err'); }
+}
+
+async function loadFullCloud() {
+    try {
+        log('Loading full cloud via REST...', 'info');
+        const res = await fetch(`${baseUrl()}/cloud`);
+        const buf = await res.arrayBuffer();
+        const floats = new Float32Array(buf);
+        const count = floats.length / 3;
+
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(floats, 3));
+        geo.computeBoundingSphere();
+
+        const mat = new THREE.PointsMaterial({
+            size: 1.5, color: 0x4fc3f7, sizeAttenuation: true, transparent: true, opacity: 0.7
+        });
+        const pts = new THREE.Points(geo, mat);
+        pts.userData.chunkId = -1;
+        scene.add(pts);
+
+        state.chunks.set(-1, { points: pts, depth: 0, count });
+        state.totalPoints += count;
+        log(`Loaded ${count} points from full cloud`, 'data');
+        updateHud();
+    } catch (e) { log(`Load cloud failed: ${e.message}`, 'err'); }
+}
+
+// ════════════════════════════════════════════════════════════════
+// OSM BASE LAYER
+// ════════════════════════════════════════════════════════════════
+
+// Initialize OSM group
+state.osm.group = new THREE.Group();
+state.osm.group.name = 'osm';
+scene.add(state.osm.group);
+
+function clearOSM() {
+    for (const m of state.osm.buildingMeshes) { state.osm.group.remove(m); m.geometry.dispose(); m.material.dispose(); }
+    for (const l of state.osm.roadLines) { state.osm.group.remove(l); l.geometry.dispose(); l.material.dispose(); }
+    for (const s of state.osm.poiSprites) { state.osm.group.remove(s); s.material.map?.dispose(); s.material.dispose(); }
+    for (const h of state.osm.heatmapMeshes) { state.osm.group.remove(h); h.geometry.dispose(); h.material.dispose(); }
+    state.osm.buildingMeshes = [];
+    state.osm.roadLines = [];
+    state.osm.poiSprites = [];
+    state.osm.heatmapMeshes = [];
+    state.osm.buildingCount = 0;
+    state.osm.roadCount = 0;
+    state.osm.poiCount = 0;
+    state.osm.tileId = null;
+    document.getElementById('osm-status').textContent = 'No map loaded';
+    document.getElementById('hud-osm').textContent = '-';
+}
+
+function renderOSMBuildings(buildings, tileAnchor) {
+    const buildingColor = 0x2a4a6e;
+    const linkedColor = 0x4fc3f7;
+
+    for (const b of buildings) {
+        const coords = b.coords;
+        if (!coords || coords.length < 3) continue;
+
+        const height = b.height || 10;
+        const minH = b.min_height || 0;
+        const isLinked = !!b.linked_building;
+
+        // Build extruded geometry from polygon
+        const shape = new THREE.Shape();
+        shape.moveTo(coords[0][0], coords[0][1]);
+        for (let i = 1; i < coords.length; i++)
+            shape.lineTo(coords[i][0], coords[i][1]);
+        shape.closePath();
+
+        const extrudeSettings = { depth: height - minH, bevelEnabled: false };
+        const geo = new THREE.ExtrudeGeometry(shape, extrudeSettings);
+        // Rotate so extrusion goes up (Z) instead of out (default Y in three.js extrude)
+        // ExtrudeGeometry extrudes along Z, but our coords are in ENU (x=East, y=North, z=Up)
+        // so we need to swap: shape is in XY plane, extrude along Z — this is correct for ENU
+
+        const mat = new THREE.MeshPhongMaterial({
+            color: isLinked ? linkedColor : buildingColor,
+            transparent: true,
+            opacity: isLinked ? 0.7 : 0.5,
+            side: THREE.DoubleSide,
+        });
+
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.z = minH;
+        mesh.userData.osmWayId = b.id;
+        mesh.userData.linkedBuilding = b.linked_building || null;
+        mesh.userData.tags = b.tags || {};
+
+        state.osm.group.add(mesh);
+        state.osm.buildingMeshes.push(mesh);
+    }
+    state.osm.buildingCount = buildings.length;
+}
+
+function renderOSMRoads(roads) {
+    const roadColors = {
+        motorway: 0xffb74d, trunk: 0xffb74d,
+        primary: 0xffffff, secondary: 0xcccccc,
+        tertiary: 0x999999, residential: 0x777777,
+        footway: 0x66bb6a, path: 0x66bb6a, cycleway: 0x81c784,
+        service: 0x555555,
+    };
+
+    for (const r of roads) {
+        const coords = r.coords;
+        if (!coords || coords.length < 2) continue;
+
+        const hwType = r.highway || 'residential';
+        const color = roadColors[hwType] || 0x666666;
+        const width = r.width || 6;
+
+        // Draw as thick line
+        const points = coords.map(c => new THREE.Vector3(c[0], c[1], 0.05));
+        const geo = new THREE.BufferGeometry().setFromPoints(points);
+        const mat = new THREE.LineBasicMaterial({
+            color, linewidth: Math.max(1, width / 3),
+            transparent: true, opacity: 0.7
+        });
+        const line = new THREE.Line(geo, mat);
+        if (r.name) line.userData.name = r.name;
+
+        state.osm.group.add(line);
+        state.osm.roadLines.push(line);
+    }
+    state.osm.roadCount = roads.length;
+}
+
+function renderOSMPOIs(pois) {
+    const poiColors = {
+        restaurant: '#ff7043', cafe: '#8d6e63', bar: '#ab47bc',
+        hospital: '#ef5350', pharmacy: '#66bb6a', school: '#42a5f5',
+        parking: '#78909c', fuel: '#ffa726', bank: '#5c6bc0',
+        shop: '#ec407a', supermarket: '#26a69a',
+    };
+
+    for (const poi of pois) {
+        const tags = poi.tags || {};
+        const type = tags.amenity || tags.shop || 'unknown';
+        const color = poiColors[type] || '#9e9e9e';
+
+        // Create small colored dot
+        const geo = new THREE.SphereGeometry(1.5, 8, 8);
+        const mat = new THREE.MeshBasicMaterial({ color });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(poi.enu[0], poi.enu[1], 2);
+        mesh.userData.name = tags.name || type;
+        mesh.userData.poiType = type;
+
+        state.osm.group.add(mesh);
+        state.osm.poiSprites.push(mesh);
+    }
+    state.osm.poiCount = pois.length;
+}
+
+function renderHeatmap(heatmapData) {
+    // Clear existing heatmap
+    for (const h of state.osm.heatmapMeshes) {
+        state.osm.group.remove(h);
+        h.geometry.dispose();
+        h.material.dispose();
+    }
+    state.osm.heatmapMeshes = [];
+
+    const cells = heatmapData.cells || [];
+    const cellSize = heatmapData.cell_size || 1;
+
+    for (const cell of cells) {
+        const geo = new THREE.PlaneGeometry(cellSize * 0.9, cellSize * 0.9);
+        // Color from blue (cold) to red (hot) based on intensity
+        const r = Math.min(1, cell.intensity * 2);
+        const g = Math.max(0, 1 - cell.intensity * 2);
+        const b = Math.max(0, 0.5 - cell.intensity);
+        const color = new THREE.Color(r, g, b);
+
+        const mat = new THREE.MeshBasicMaterial({
+            color, transparent: true,
+            opacity: 0.3 + cell.intensity * 0.5,
+            side: THREE.DoubleSide,
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(cell.x, cell.y, 0.1);
+        // Plane is in XY by default — correct for our ENU ground plane
+
+        state.osm.group.add(mesh);
+        state.osm.heatmapMeshes.push(mesh);
+    }
+}
+
+async function fetchOSMData() {
+    const lat = parseFloat(document.getElementById('osm-lat').value);
+    const lon = parseFloat(document.getElementById('osm-lon').value);
+    const radius = parseFloat(document.getElementById('osm-radius').value);
+
+    if (isNaN(lat) || isNaN(lon)) {
+        log('Enter valid lat/lon coordinates', 'warn');
+        return;
+    }
+
+    log(`Fetching OSM data for ${lat}, ${lon} r=${radius}km...`, 'info');
+    document.getElementById('osm-status').textContent = 'Fetching...';
+
+    try {
+        // Step 1: Register tile and get Overpass query
+        const fetchRes = await fetch(`${baseUrl()}/osm/fetch`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ lat, lon, radius_km: radius })
+        });
+        const fetchData = await fetchRes.json();
+        const tileId = fetchData.tile_id;
+        state.osm.tileId = tileId;
+
+        log(`Tile registered: ${tileId}`, 'info');
+        log('Querying Overpass API...', 'info');
+        document.getElementById('osm-status').textContent = 'Querying Overpass...';
+
+        // Step 2: Query Overpass API directly from browser
+        const overpassUrl = 'https://overpass-api.de/api/interpreter';
+        const overpassRes = await fetch(overpassUrl, {
+            method: 'POST',
+            body: 'data=' + encodeURIComponent(fetchData.overpass_query)
+        });
+        const osmJson = await overpassRes.json();
+
+        log(`Overpass returned ${osmJson.elements?.length || 0} elements`, 'data');
+        document.getElementById('osm-status').textContent = 'Loading into server...';
+
+        // Step 3: Load the data into the server tile
+        const loadRes = await fetch(`${baseUrl()}/osm/load`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tile_id: tileId, data: osmJson })
+        });
+        const loadData = await loadRes.json();
+
+        log(`Tile loaded: ${loadData.buildings} buildings, ${loadData.roads} roads`, 'data');
+
+        // Step 4: Fetch rendered tile data and display
+        clearOSM();
+        state.osm.tileId = tileId;
+
+        // Fetch buildings
+        if (document.getElementById('layer-buildings').checked) {
+            const bldRes = await fetch(`${baseUrl()}/osm/tile/${tileId}/buildings`);
+            const bldData = await bldRes.json();
+            renderOSMBuildings(bldData.buildings || [], bldData.anchor);
+            log(`Rendered ${bldData.buildings?.length || 0} buildings`, 'data');
+        }
+
+        // Fetch roads
+        if (document.getElementById('layer-roads').checked) {
+            const rdRes = await fetch(`${baseUrl()}/osm/tile/${tileId}/roads`);
+            const rdData = await rdRes.json();
+            renderOSMRoads(rdData.roads || []);
+            log(`Rendered ${rdData.roads?.length || 0} roads`, 'data');
+        }
+
+        // Fetch POIs
+        if (document.getElementById('layer-pois').checked) {
+            const tileRes = await fetch(`${baseUrl()}/osm/tile/${tileId}?feature=all`);
+            const tileData = await tileRes.json();
+            renderOSMPOIs(tileData.pois || []);
+            log(`Rendered ${tileData.pois?.length || 0} POIs`, 'data');
+        }
+
+        document.getElementById('osm-status').textContent =
+            `${state.osm.buildingCount} bldgs, ${state.osm.roadCount} roads, ${state.osm.poiCount} POIs`;
+        document.getElementById('hud-osm').textContent =
+            `${state.osm.buildingCount}B ${state.osm.roadCount}R`;
+
+        // Add lighting for buildings
+        if (!scene.getObjectByName('osm-light')) {
+            const ambient = new THREE.AmbientLight(0x404040, 0.6);
+            ambient.name = 'osm-ambient';
+            scene.add(ambient);
+            const dir = new THREE.DirectionalLight(0xffffff, 0.8);
+            dir.position.set(50, 80, 50);
+            dir.name = 'osm-light';
+            scene.add(dir);
+        }
+
+    } catch (e) {
+        log(`OSM fetch failed: ${e.message}`, 'err');
+        document.getElementById('osm-status').textContent = 'Error: ' + e.message;
+    }
+}
+
+async function fetchBuildingDetail() {
+    const bid = document.getElementById('detail-building-id').value.trim();
+    if (!bid) { log('Enter a building ID', 'warn'); return; }
+
+    try {
+        const res = await fetch(`${baseUrl()}/building/${bid}/progressive`);
+        if (!res.ok) { log(`Building ${bid} not found`, 'warn'); return; }
+        const data = await res.json();
+
+        const infoEl = document.getElementById('detail-info');
+        const layers = data.layers || {};
+
+        // Build detail bar
+        const levels = ['osm', 'outline', 'floors', 'zones', 'infrastructure', 'sensors', 'movement'];
+        const labels = ['Map', 'Outline', 'Floors', 'Zones', 'Infra', 'Sensors', 'Movement'];
+        let detailHtml = '<div class="detail-bar">';
+        for (let i = 0; i < levels.length; i++) {
+            const has = layers[levels[i]] || (levels[i] === 'outline' && layers.anchor);
+            detailHtml += `<div class="seg ${has ? 'active' : 'empty'}" title="${labels[i]}"></div>`;
+        }
+        detailHtml += '</div>';
+
+        // Summary
+        let html = detailHtml;
+        html += `<div style="color:#4fc3f7">${data.name || bid}</div>`;
+        if (layers.anchor)
+            html += `<div>Anchor: ${layers.anchor.lat?.toFixed(4)}, ${layers.anchor.lon?.toFixed(4)}</div>`;
+        if (layers.floors) {
+            const floorIds = Object.keys(layers.floors);
+            html += `<div>Floors: ${floorIds.length} (${floorIds.join(', ')})</div>`;
+            for (const [fid, f] of Object.entries(layers.floors)) {
+                html += `<div style="padding-left:8px">${f.label}: ${f.wall_count || 0} walls, ${f.zone_count || 0} zones`;
+                if (f.has_cloud) html += ' [cloud]';
+                html += '</div>';
+            }
+        }
+        if (layers.sensors) {
+            html += `<div>Sensors: ${Object.keys(layers.sensors).length}</div>`;
+        }
+        if (layers.movement) {
+            html += `<div style="color:#ff9800">Movement data available</div>`;
+        }
+
+        infoEl.innerHTML = html;
+        log(`Building ${bid}: ${JSON.stringify(Object.keys(layers))} layers available`, 'data');
+
+    } catch (e) {
+        log(`Detail fetch failed: ${e.message}`, 'err');
+    }
+}
+
+async function fetchHeatmap() {
+    const bid = document.getElementById('scope-building').value.trim() ||
+                document.getElementById('detail-building-id').value.trim();
+    const fid = document.getElementById('scope-floor').value.trim();
+    if (!bid || !fid) { log('Set building & floor to view heatmap', 'warn'); return; }
+
+    try {
+        const res = await fetch(`${baseUrl()}/movement/heatmap/${bid}/${fid}`);
+        if (!res.ok) { log('No movement data for this floor', 'warn'); return; }
+        const data = await res.json();
+        renderHeatmap(data);
+        log(`Heatmap: ${data.cells?.length || 0} active cells`, 'data');
+    } catch (e) {
+        log(`Heatmap fetch failed: ${e.message}`, 'err');
+    }
+}
+
+// ════════════════════════════════════════════════════════════════
+// UI UPDATES
+// ════════════════════════════════════════════════════════════════
+
+function updateHud() {
+    document.getElementById('hud-chunks').textContent = state.chunks.size;
+    document.getElementById('hud-points').textContent = state.totalPoints.toLocaleString();
+    document.getElementById('hud-cached').textContent = state.chunks.size;
+    document.getElementById('hud-evicted').textContent = state.evictedCount;
+
+    const p = camera.position;
+    document.getElementById('hud-cam').textContent =
+        `${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}`;
+}
+
+function updateChunkList() {
+    const el = document.getElementById('chunk-list');
+    el.innerHTML = '';
+
+    // Sort by depth descending (near first)
+    const sorted = [...state.manifest].sort((a, b) => b.depth - a.depth);
+
+    for (const c of sorted.slice(0, 50)) {
+        const cls = c.depth >= 6 ? 'chunk-near' : c.depth >= 3 ? 'chunk-mid' : 'chunk-far';
+        const div = document.createElement('div');
+        div.className = `chunk-entry ${cls}`;
+        div.innerHTML = `<span>#${c.id} d=${c.depth}</span><span>${c.point_count} pts</span>`;
+        div.onclick = () => fetchChunks([c.id]);
+        el.appendChild(div);
+    }
+
+    if (state.manifest.length > 50) {
+        const more = document.createElement('div');
+        more.className = 'chunk-entry';
+        more.textContent = `... +${state.manifest.length - 50} more`;
+        el.appendChild(more);
+    }
+}
+
+// ════════════════════════════════════════════════════════════════
+// EVENT BINDINGS
+// ════════════════════════════════════════════════════════════════
+
+document.getElementById('btn-connect').onclick = connect;
+document.getElementById('btn-disconnect').onclick = disconnect;
+document.getElementById('btn-scope').onclick = sendConfig;
+document.getElementById('btn-reset-cam').onclick = () => {
+    camera.position.set(0, 10, 20);
+    controls.target.set(0, 0, 0);
+};
+document.getElementById('btn-top-view').onclick = () => {
+    camera.position.set(0, 50, 0.1);
+    controls.target.set(0, 0, 0);
+};
+document.getElementById('btn-octree-stats').onclick = fetchOctreeStats;
+document.getElementById('btn-world-tree').onclick = fetchWorldTree;
+document.getElementById('btn-load-cloud').onclick = loadFullCloud;
+
+// OSM controls
+document.getElementById('btn-osm-fetch').onclick = fetchOSMData;
+document.getElementById('btn-osm-clear').onclick = clearOSM;
+document.getElementById('osm-radius').oninput = (e) => {
+    document.getElementById('osm-radius-val').textContent = e.target.value + 'km';
+};
+document.getElementById('btn-detail-fetch').onclick = fetchBuildingDetail;
+
+// Layer toggles
+document.getElementById('layer-buildings').onchange = (e) => {
+    for (const m of state.osm.buildingMeshes) m.visible = e.target.checked;
+};
+document.getElementById('layer-roads').onchange = (e) => {
+    for (const l of state.osm.roadLines) l.visible = e.target.checked;
+};
+document.getElementById('layer-pois').onchange = (e) => {
+    for (const s of state.osm.poiSprites) s.visible = e.target.checked;
+};
+document.getElementById('layer-heatmap').onchange = (e) => {
+    if (e.target.checked) fetchHeatmap();
+    else for (const h of state.osm.heatmapMeshes) h.visible = false;
+};
+document.getElementById('layer-points').onchange = (e) => {
+    for (const [, entry] of state.chunks) entry.points.visible = e.target.checked;
+};
+
+// REST: list OSM tiles
+document.getElementById('btn-osm-tiles').onclick = async () => {
+    try {
+        const res = await fetch(`${baseUrl()}/osm/tiles`);
+        const tiles = await res.json();
+        log(`OSM tiles: ${tiles.length}`, 'data');
+        for (const t of tiles)
+            log(`  ${t.id}: ${t.buildings}B ${t.roads}R ${t.loaded ? 'loaded' : 'empty'}`, 'data');
+    } catch (e) { log(`Tiles list failed: ${e.message}`, 'err'); }
+};
+
+// REST: list OSM↔Building links
+document.getElementById('btn-osm-links').onclick = async () => {
+    try {
+        const res = await fetch(`${baseUrl()}/osm/links`);
+        const links = await res.json();
+        log(`OSM↔Building links: ${links.length}`, 'data');
+        for (const l of links)
+            log(`  OSM way ${l.osm_way_id} ↔ ${l.building_id}`, 'data');
+    } catch (e) { log(`Links list failed: ${e.message}`, 'err'); }
+};
+
+// Sliders
+document.getElementById('lod-budget').oninput = (e) => {
+    document.getElementById('lod-budget-val').textContent = e.target.value;
+};
+document.getElementById('point-size').oninput = (e) => {
+    document.getElementById('point-size-val').textContent = e.target.value;
+    const size = parseFloat(e.target.value);
+    for (const [, entry] of state.chunks) {
+        entry.points.material.size = size * (0.5 + Math.min(entry.depth / 8, 1) * 0.5);
+    }
+};
+document.getElementById('cam-speed').oninput = (e) => {
+    document.getElementById('cam-speed-val').textContent = e.target.value;
+    controls.zoomSpeed = parseFloat(e.target.value) / 8;
+};
+document.getElementById('band-near').oninput = (e) => {
+    document.getElementById('band-near-val').textContent = e.target.value + 'm';
+};
+document.getElementById('band-far').oninput = (e) => {
+    document.getElementById('band-far-val').textContent = e.target.value + 'm';
+};
+
+// LOD sliders auto-send config on change (mouseup)
+document.getElementById('lod-budget').onchange = sendConfig;
+document.getElementById('band-near').onchange = sendConfig;
+document.getElementById('band-far').onchange = sendConfig;
+
+window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ════════════════════════════════════════════════════════════════
+// RENDER LOOP
+// ════════════════════════════════════════════════════════════════
+
+function animate() {
+    requestAnimationFrame(animate);
+    controls.update();
+    renderer.render(scene, camera);
+
+    // FPS counter
+    state.frameCount++;
+    const now = performance.now();
+    if (now - state.lastFpsTime >= 1000) {
+        state.fps = state.frameCount;
+        state.frameCount = 0;
+        state.lastFpsTime = now;
+        document.getElementById('hud-fps').textContent = state.fps;
+        updateHud();
+    }
+}
+
+animate();
+log('Surds viewer ready. Click Connect to start streaming.', 'info');
+</script>
+</body>
+</html>
