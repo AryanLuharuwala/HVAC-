@@ -19,7 +19,8 @@
 //   ./mining_server
 //   open http://localhost:9090
 
-#include "world_model.cpp"
+#include "../world_model.cpp"
+#include <iostream>
 
 #define CROW_MAIN
 #ifndef ASIO_STANDALONE

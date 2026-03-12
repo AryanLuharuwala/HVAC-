@@ -1,0 +1,1354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Surds Platform</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+:root {
+    --bg: #0f1117; --bg2: #1a1d27; --bg3: #252830;
+    --border: #333640; --text: #e0e0e0; --text2: #888;
+    --accent: #4a9eff; --green: #22c55e; --red: #ef4444;
+    --yellow: #eab308; --purple: #a855f7; --orange: #f97316;
+}
+body { background: var(--bg); color: var(--text); font-family: 'SF Mono', 'Cascadia Code', monospace; font-size: 13px; height: 100vh; overflow: hidden; }
+#app { display: grid; grid-template-columns: 1fr 340px; grid-template-rows: 40px 1fr 180px; height: 100vh; }
+
+/* Top bar */
+#topbar { grid-column: 1 / -1; background: var(--bg2); border-bottom: 1px solid var(--border); display: flex; align-items: center; padding: 0 12px; gap: 12px; }
+#topbar .logo { font-weight: bold; color: var(--accent); font-size: 15px; }
+#topbar .stat { color: var(--text2); }
+#topbar .stat b { color: var(--text); }
+#topbar .sep { width: 1px; height: 20px; background: var(--border); }
+.btn { background: var(--bg3); color: var(--text); border: 1px solid var(--border); padding: 4px 10px; border-radius: 4px; cursor: pointer; font-size: 12px; font-family: inherit; }
+.btn:hover { background: var(--border); }
+.btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+/* Map */
+#map-wrap { position: relative; }
+#map { width: 100%; height: 100%; background: #111; }
+.leaflet-tile-pane { filter: saturate(0.3) brightness(0.7); }
+
+/* Entity canvas overlay */
+#entity-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 500; }
+
+/* Right panel */
+#panel { background: var(--bg2); border-left: 1px solid var(--border); overflow-y: auto; display: flex; flex-direction: column; }
+.panel-section { padding: 10px; border-bottom: 1px solid var(--border); }
+.panel-section h3 { font-size: 11px; text-transform: uppercase; color: var(--text2); margin-bottom: 6px; letter-spacing: 1px; }
+.entity-card { background: var(--bg3); border: 1px solid var(--border); border-radius: 4px; padding: 8px; margin-bottom: 6px; cursor: pointer; }
+.entity-card:hover { border-color: var(--accent); }
+.entity-card .eid { color: var(--accent); font-weight: bold; }
+.entity-card .schema { color: var(--text2); font-size: 11px; }
+.prop-row { display: flex; justify-content: space-between; padding: 2px 0; font-size: 12px; }
+.prop-row .pk { color: var(--text2); }
+.prop-row .pv { color: var(--text); }
+
+.contract-card { background: var(--bg3); border-left: 3px solid var(--green); border-radius: 0 4px 4px 0; padding: 6px 8px; margin-bottom: 4px; font-size: 12px; }
+.contract-card.expired { border-left-color: var(--red); }
+.workflow-card { background: var(--bg3); border-left: 3px solid var(--purple); border-radius: 0 4px 4px 0; padding: 6px 8px; margin-bottom: 4px; font-size: 12px; }
+.wf-steps { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
+.wf-step { padding: 2px 6px; border-radius: 3px; font-size: 10px; background: var(--bg); color: var(--text2); }
+.wf-step.current { background: var(--purple); color: #fff; }
+.wf-step.done { background: var(--green); color: #fff; opacity: 0.7; }
+
+.intent-badge { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 10px; margin-right: 4px; }
+.intent-badge.OFFER { background: #22c55e33; color: var(--green); border: 1px solid var(--green); }
+.intent-badge.NEED { background: #f9731633; color: var(--orange); border: 1px solid var(--orange); }
+
+/* Bottom bar */
+#bottom { grid-column: 1 / -1; background: var(--bg2); border-top: 1px solid var(--border); display: grid; grid-template-columns: 1fr 1fr 340px; }
+#events { padding: 8px; overflow-y: auto; font-size: 11px; border-right: 1px solid var(--border); }
+#events .ev { padding: 2px 0; color: var(--text2); }
+#events .ev .et { color: var(--accent); }
+#perf-panel { padding: 8px; overflow-y: auto; font-size: 11px; border-right: 1px solid var(--border); }
+.perf-row { display: flex; justify-content: space-between; padding: 1px 0; }
+.perf-row .label { color: var(--text2); }
+.perf-row .val { color: var(--yellow); }
+.perf-bar { height: 3px; background: var(--bg); border-radius: 2px; margin-top: 1px; }
+.perf-bar .fill { height: 100%; border-radius: 2px; background: var(--accent); }
+
+/* LLM prompt */
+#llm-panel { padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+#llm-prompt { flex: 1; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 6px; font-family: inherit; font-size: 12px; resize: none; }
+#llm-prompt:focus { outline: none; border-color: var(--accent); }
+#llm-status { font-size: 11px; color: var(--text2); }
+
+/* Relation arrows on map */
+.relation-line { stroke: var(--accent); stroke-width: 2; fill: none; opacity: 0.6; }
+.relation-line.feeds_into { stroke: var(--orange); }
+.relation-line.contains { stroke: var(--text2); stroke-dasharray: 4 3; }
+.relation-line.assigned_to { stroke: var(--purple); }
+.relation-line.monitors { stroke: var(--green); }
+
+/* Schema color dots */
+.schema-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 4px; }
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+/* Loading overlay */
+#loading { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: var(--bg); display: flex; align-items: center; justify-content: center; z-index: 10000; transition: opacity 0.3s; }
+#loading.hidden { opacity: 0; pointer-events: none; }
+#loading .spinner { width: 40px; height: 40px; border: 3px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Entity markers on map */
+.entity-marker { border-radius: 50%; border: 2px solid #fff3; box-shadow: 0 0 8px #0003; cursor: pointer; transition: transform 0.15s; }
+.entity-marker:hover { transform: scale(1.3); z-index: 1000 !important; }
+.entity-marker-label { font-size: 10px; color: #fff; text-shadow: 0 1px 3px #000; white-space: nowrap; font-weight: bold; pointer-events: none; }
+.entity-tooltip { background: var(--bg2) !important; color: var(--text) !important; border: 1px solid var(--border) !important; font-family: 'SF Mono', monospace !important; font-size: 11px !important; border-radius: 4px !important; padding: 4px 8px !important; box-shadow: 0 4px 12px #0005 !important; }
+.entity-tooltip .leaflet-tooltip-tip { border-top-color: var(--bg2) !important; }
+
+/* Toolbar */
+#toolbar { position: absolute; top: 10px; left: 10px; z-index: 1000; display: flex; flex-direction: column; gap: 4px; }
+#toolbar .tool-btn { width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; background: var(--bg2); border: 1px solid var(--border); border-radius: 6px; color: var(--text2); cursor: pointer; font-size: 16px; font-weight: bold; transition: all 0.15s; }
+#toolbar .tool-btn:hover { background: var(--bg3); color: var(--text); }
+#toolbar .tool-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+#toolbar .tool-btn[title]:hover::after { content: attr(title); position: absolute; left: 44px; background: var(--bg2); color: var(--text); padding: 3px 8px; border-radius: 4px; font-size: 11px; white-space: nowrap; border: 1px solid var(--border); }
+
+/* Create entity popup */
+.create-popup { background: var(--bg2); border: 1px solid var(--border); border-radius: 8px; padding: 12px; min-width: 280px; box-shadow: 0 8px 24px #0008; }
+.create-popup h4 { margin: 0 0 8px; font-size: 12px; color: var(--accent); }
+.create-popup label { font-size: 11px; color: var(--text2); display: block; margin: 6px 0 2px; }
+.create-popup input, .create-popup select { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border); padding: 4px 8px; border-radius: 4px; font-size: 12px; font-family: inherit; }
+.create-popup input:focus, .create-popup select:focus { outline: none; border-color: var(--accent); }
+.create-popup .popup-btns { display: flex; gap: 6px; margin-top: 10px; }
+.create-popup .popup-btns button { flex: 1; }
+
+/* Relation popup */
+.relation-popup { background: var(--bg2); border: 1px solid var(--border); border-radius: 8px; padding: 12px; min-width: 220px; box-shadow: 0 8px 24px #0008; }
+.relation-popup h4 { margin: 0 0 8px; font-size: 12px; color: var(--purple); }
+
+/* Inline edit */
+.prop-edit-input { background: var(--bg); color: var(--text); border: 1px solid var(--accent); padding: 1px 4px; border-radius: 3px; font-size: 12px; font-family: inherit; width: 100px; }
+
+/* Channel viewer */
+.channel-card { background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 6px 8px; margin-bottom: 4px; font-size: 11px; }
+.channel-card .ch-name { color: var(--accent); font-weight: bold; }
+.channel-card .ch-dir { color: var(--text2); font-size: 10px; }
+.channel-history { padding: 4px 8px; font-size: 10px; color: var(--text2); max-height: 80px; overflow-y: auto; }
+
+/* Event severity badges */
+.sev-badge { display: inline-block; padding: 0 5px; border-radius: 3px; font-size: 10px; font-weight: bold; }
+.sev-info { background: #3b82f633; color: #60a5fa; }
+.sev-warning { background: #eab30833; color: #fbbf24; }
+.sev-critical { background: #ef444433; color: #f87171; }
+.sev-action { background: #a855f733; color: #c084fc; }
+
+/* Highlight entity for relation tool */
+.entity-marker.relation-src { box-shadow: 0 0 0 3px var(--purple), 0 0 12px var(--purple); }
+</style>
+</head>
+<body>
+<input type="file" id="file-load" accept=".json" style="display:none">
+<div id="loading"><div class="spinner"></div></div>
+<div id="app">
+    <div id="topbar">
+        <span class="logo">SURDS</span>
+        <span class="sep"></span>
+        <span class="stat">Entities: <b id="s-entities">0</b></span>
+        <span class="stat">Relations: <b id="s-relations">0</b></span>
+        <span class="stat">Contracts: <b id="s-contracts">0</b></span>
+        <span class="stat">Workflows: <b id="s-workflows">0</b></span>
+        <span class="stat">Tick: <b id="s-tick">0</b></span>
+        <span class="sep"></span>
+        <button class="btn" id="btn-fetch-osm">Load OSM</button>
+        <button class="btn" id="btn-run-match">Run Matching</button>
+        <span class="sep"></span>
+        <button class="btn" id="btn-save">Save</button>
+        <button class="btn" id="btn-load">Load</button>
+        <select id="scenario-select" class="btn" style="max-width:140px"><option value="">Scenarios...</option></select>
+        <span class="sep"></span>
+        <button class="btn" id="btn-reset">Reset</button>
+        <span style="flex:1"></span>
+        <span class="stat" id="s-latency">--ms</span>
+    </div>
+
+    <div id="map-wrap">
+        <div id="map"></div>
+        <div id="toolbar">
+            <div class="tool-btn active" data-tool="select" title="Select">S</div>
+            <div class="tool-btn" data-tool="create" title="Create Entity">+</div>
+            <div class="tool-btn" data-tool="relation" title="Draw Relation">&rarr;</div>
+            <div class="tool-btn" data-tool="delete" title="Delete Entity">&times;</div>
+        </div>
+    </div>
+
+    <div id="panel">
+        <div class="panel-section" id="inspector">
+            <h3>Inspector</h3>
+            <div id="inspector-body"><span style="color:var(--text2)">Click an entity on the map</span></div>
+        </div>
+        <div class="panel-section">
+            <h3>Entities (<span id="entity-count">0</span>)</h3>
+            <div id="entity-list"></div>
+        </div>
+        <div class="panel-section">
+            <h3>Contracts</h3>
+            <div id="contract-list"></div>
+        </div>
+        <div class="panel-section">
+            <h3>Workflows</h3>
+            <div id="workflow-list"></div>
+        </div>
+    </div>
+
+    <div id="bottom">
+        <div id="events">
+            <div style="color:var(--text2);margin-bottom:4px"><b>Event Log</b></div>
+        </div>
+        <div id="perf-panel">
+            <div style="color:var(--text2);margin-bottom:4px"><b>Performance</b></div>
+            <div id="perf-body"></div>
+        </div>
+        <div id="llm-panel">
+            <textarea id="llm-prompt" placeholder="Describe a scenario... e.g. 'Create a mining operation with 2 excavators feeding a crusher'"></textarea>
+            <div style="display:flex;gap:6px;align-items:center">
+                <button class="btn" id="btn-llm-examples">Examples</button>
+                <button class="btn active" id="btn-llm-send">Execute</button>
+                <span id="llm-status"></span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════════════
+// State
+// ═══════════════════════════════════════════════════════════════════════
+const state = {
+    entities: {},
+    relations: [],
+    contracts: {},
+    workflows: {},
+    intents: {},
+    schemas: {},
+    tick: 0,
+    selectedEntity: null,
+    markers: {},       // entity_id → L.marker
+    relationLines: [], // L.polyline[]
+    perf: {},
+    tool: 'select',          // 'select'|'create'|'relation'|'delete'
+    relationSource: null,    // entity_id of first click in relation mode
+    schemaList: [],          // cached schema list for create popup
+};
+
+const SCHEMA_COLORS = {
+    building: '#6366f1', floor: '#818cf8', zone: '#a78bfa',
+    sensor: '#22c55e', billboard: '#10b981',
+    person: '#3b82f6', vehicle: '#0ea5e9', device: '#06b6d4',
+    site: '#8b5cf6', company: '#7c3aed',
+    task: '#f59e0b', assembly_station: '#ef4444',
+    seam: '#92400e', excavator: '#ca8a04', conveyor_belt: '#f97316',
+    crusher: '#dc2626', stockpile: '#d97706', truck: '#2563eb',
+    factory: '#7c3aed', industry: '#059669', waste_dump: '#6b7280',
+    pipe: '#64748b', valve: '#475569', pump: '#334155',
+    road_segment: '#4b5563',
+    default: '#64748b',
+};
+
+function schemaColor(schema) {
+    return SCHEMA_COLORS[schema] || SCHEMA_COLORS.default;
+}
+
+function buildEntityIcon(eid, name, color, size, status, statusColor, iconUrl) {
+    const label = name.length > 12 ? name.slice(0, 11) + '..' : name;
+    const markerHtml = iconUrl
+        ? `<img src="${iconUrl}" style="width:${size}px;height:${size}px;filter:drop-shadow(0 0 3px ${color})" onerror="this.style.display='none';this.nextSibling.style.display='block">`
+          + `<div class="entity-marker" style="width:${size}px;height:${size}px;background:${color};display:none"></div>`
+        : `<div class="entity-marker" style="width:${size}px;height:${size}px;background:${color}"></div>`;
+    return L.divIcon({
+        className: '',
+        html: `<div style="position:relative">
+            ${markerHtml}
+            <div class="entity-marker-label" style="position:absolute;top:${size+1}px;left:50%;transform:translateX(-50%)">${label}</div>
+            ${status ? `<div style="position:absolute;top:-3px;right:-3px;width:6px;height:6px;border-radius:50%;background:${statusColor};border:1px solid #0005"></div>` : ''}
+        </div>`,
+        iconSize: [size, size],
+        iconAnchor: [size/2, size/2],
+    });
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// Map
+// ═══════════════════════════════════════════════════════════════════════
+const map = L.map('map', {
+    center: [0, 0],
+    zoom: 3,
+    zoomControl: false,
+    attributionControl: false,
+});
+
+L.control.zoom({ position: 'bottomleft' }).addTo(map);
+
+const tileLayers = {
+    dark: L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxZoom: 20 }),
+    satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 }),
+    street: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }),
+};
+tileLayers.dark.addTo(map);
+
+// Relation layer (SVG polylines)
+const relationLayer = L.layerGroup().addTo(map);
+// Bounds layer (entity bounding box rectangles)
+const boundsLayer = L.layerGroup().addTo(map);
+const boundsShapes = {};  // entity_id → L.rectangle
+
+// ═══════════════════════════════════════════════════════════════════════
+// Toolbar & Scene Editor
+// ═══════════════════════════════════════════════════════════════════════
+document.querySelectorAll('#toolbar .tool-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+        state.tool = btn.dataset.tool;
+        document.querySelectorAll('#toolbar .tool-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.relationSource = null;
+        map.getContainer().style.cursor =
+            state.tool === 'create' ? 'crosshair' :
+            state.tool === 'relation' ? 'pointer' :
+            state.tool === 'delete' ? 'not-allowed' : '';
+    });
+});
+
+// Cache schemas for create popup (full schema data with property defs)
+async function loadSchemas() {
+    try {
+        const res = await fetch(API + '/schemas');
+        const data = await res.json();
+        state.schemas = data;
+        state.schemaList = Object.keys(data);
+    } catch {}
+}
+
+function getSchemaProps(schemaId) {
+    const s = state.schemas[schemaId];
+    if (!s || !s.properties) return [];
+    return s.properties; // [{name, type, required, default?, constraints?}]
+}
+
+function buildSchemaFields(schemaId, latlng) {
+    const props = getSchemaProps(schemaId);
+    if (props.length === 0) return '<div style="font-size:10px;color:var(--text2)">No property defs for this schema</div>';
+    return props.map(p => {
+        // Auto-fill lat/lon from click position
+        let val = '';
+        if (p.name === 'lat') val = latlng.lat.toFixed(6);
+        else if (p.name === 'lon') val = latlng.lng.toFixed(6);
+        else if (p.default && p.default.value !== undefined) val = p.default.value;
+
+        const inputType = p.type === 'number' ? 'number' : p.type === 'bool' ? 'checkbox' : 'text';
+        if (p.type === 'bool') {
+            return `<label style="display:flex;align-items:center;gap:4px;margin:3px 0">
+                <input type="checkbox" class="cp-field" data-key="${p.name}" ${val ? 'checked' : ''}>
+                <span style="font-size:11px">${p.name}</span>
+            </label>`;
+        }
+        return `<label>${p.name} <span style="color:var(--text2);font-size:10px">${p.type}</span></label>
+            <input class="cp-field" data-key="${p.name}" type="${inputType}" value="${val}" placeholder="${p.name}" ${inputType==='number'?'step="any"':''}>`;
+    }).join('');
+}
+
+// Create entity popup via Leaflet popup
+let createPopup = null;
+function showCreatePopup(latlng) {
+    if (createPopup) map.closePopup(createPopup);
+    const schemas = state.schemaList;
+    const defaultSchema = schemas.includes('vehicle') ? 'vehicle' : schemas[0] || '';
+    const id = 'entity-' + Date.now().toString(36);
+    const html = `<div class="create-popup">
+        <h4>Create Entity</h4>
+        <label>Schema</label>
+        <select id="cp-schema">${schemas.map(s => `<option value="${s}" ${s===defaultSchema?'selected':''}>${s}</option>`).join('')}</select>
+        <label>ID</label>
+        <input id="cp-id" value="${id}">
+        <div id="cp-schema-fields" style="max-height:200px;overflow-y:auto;margin-top:4px">${buildSchemaFields(defaultSchema, latlng)}</div>
+        <div style="font-size:10px;color:var(--text2);margin-top:4px">lat: ${latlng.lat.toFixed(6)}, lon: ${latlng.lng.toFixed(6)}</div>
+        <div class="popup-btns">
+            <button class="btn" onclick="map.closePopup()">Cancel</button>
+            <button class="btn active" id="cp-submit">Create</button>
+        </div>
+    </div>`;
+
+    createPopup = L.popup({ closeButton: false, maxWidth: 340, className: 'create-popup-wrap' })
+        .setLatLng(latlng)
+        .setContent(html)
+        .openOn(map);
+
+    // Attach event handlers after popup renders
+    setTimeout(() => {
+        // Schema change → rebuild fields
+        const schemaSelect = document.getElementById('cp-schema');
+        if (schemaSelect) schemaSelect.addEventListener('change', () => {
+            const fields = document.getElementById('cp-schema-fields');
+            if (fields) fields.innerHTML = buildSchemaFields(schemaSelect.value, latlng);
+        });
+
+        // Submit
+        const submit = document.getElementById('cp-submit');
+        if (submit) submit.addEventListener('click', async () => {
+            const schema = document.getElementById('cp-schema').value;
+            const eid = document.getElementById('cp-id').value.trim();
+            if (!eid) return;
+
+            // Collect all property values from fields
+            const props = {};
+            document.querySelectorAll('.cp-field').forEach(input => {
+                const key = input.dataset.key;
+                if (input.type === 'checkbox') {
+                    props[key] = input.checked;
+                } else if (input.type === 'number' && input.value !== '') {
+                    props[key] = parseFloat(input.value);
+                } else if (input.value.trim() !== '') {
+                    props[key] = input.value.trim();
+                }
+            });
+
+            // Ensure lat/lon are set
+            if (!props.lat) props.lat = latlng.lat;
+            if (!props.lon) props.lon = latlng.lng;
+
+            await fetch(API + '/entity', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id: eid, schema, properties: props }),
+            });
+            map.closePopup();
+            addEvent(`Created ${schema}: ${eid}`);
+            await update();
+        });
+    }, 50);
+}
+
+// Relation type popup
+let relationPopup = null;
+function showRelationPopup(srcId, tgtId, latlng) {
+    if (relationPopup) map.closePopup(relationPopup);
+    const types = ['feeds_into', 'contains', 'assigned_to', 'monitors', 'has_sensor', 'depends_on', 'connected_to'];
+    const html = `<div class="relation-popup">
+        <h4>${srcId} &rarr; ${tgtId}</h4>
+        <label style="font-size:11px;color:var(--text2)">Relation Type</label>
+        <select id="rp-type">${types.map(t => `<option value="${t}">${t}</option>`).join('')}</select>
+        <div class="popup-btns" style="margin-top:8px">
+            <button class="btn" onclick="map.closePopup()">Cancel</button>
+            <button class="btn active" id="rp-submit">Add</button>
+        </div>
+    </div>`;
+
+    relationPopup = L.popup({ closeButton: false, maxWidth: 280 })
+        .setLatLng(latlng)
+        .setContent(html)
+        .openOn(map);
+
+    setTimeout(() => {
+        const submit = document.getElementById('rp-submit');
+        if (submit) submit.addEventListener('click', async () => {
+            const type = document.getElementById('rp-type').value;
+            await fetch(API + '/relation', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ source: srcId, target: tgtId, type }),
+            });
+            map.closePopup();
+            state.relationSource = null;
+            addEvent(`Relation: ${srcId} -[${type}]-> ${tgtId}`);
+            await update();
+        });
+    }, 50);
+}
+
+// Map click handler for create tool
+map.on('click', (e) => {
+    if (state.tool === 'create') {
+        showCreatePopup(e.latlng);
+    } else if (state.tool === 'relation' && state.relationSource) {
+        // Clicking on map (not an entity) cancels relation mode
+        state.relationSource = null;
+        addEvent('Relation cancelled');
+    }
+});
+
+// ═══════════════════════════════════════════════════════════════════════
+// API
+// ═══════════════════════════════════════════════════════════════════════
+const API = '';
+
+async function fetchState() {
+    const t0 = performance.now();
+    const res = await fetch(API + '/state');
+    const data = await res.json();
+    const latency = Math.round(performance.now() - t0);
+    document.getElementById('s-latency').textContent = latency + 'ms';
+    return data;
+}
+
+async function fetchPerf() {
+    const res = await fetch(API + '/perf');
+    return await res.json();
+}
+
+async function postLLMOps(operations) {
+    const res = await fetch(API + '/llm/execute', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ operations }),
+    });
+    return await res.json();
+}
+
+async function fetchLLMExamples() {
+    const res = await fetch(API + '/llm/examples');
+    return await res.json();
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// Property unwrapping — /state returns {type:"number", value:37.77}
+// ═══════════════════════════════════════════════════════════════════════
+function unwrapProp(v) {
+    if (v && typeof v === 'object' && 'value' in v) return v.value;
+    return v;
+}
+
+function unwrapAllProps(props) {
+    if (!props) return {};
+    const out = {};
+    for (const [k, v] of Object.entries(props))
+        out[k] = unwrapProp(v);
+    return out;
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// Render entities on map
+// ═══════════════════════════════════════════════════════════════════════
+function getEntityLatLon(e) {
+    const props = e._props || {};
+    if (props.lat !== undefined && props.lon !== undefined)
+        return [props.lat, props.lon];
+    return null;
+}
+
+function updateMapEntities(entities) {
+    const seen = new Set();
+
+    for (const [eid, e] of Object.entries(entities)) {
+        seen.add(eid);
+        const ll = getEntityLatLon(e);
+        if (!ll) {
+            // Remove marker if entity no longer has geo coords
+            if (state.markers[eid]) {
+                map.removeLayer(state.markers[eid]);
+                delete state.markers[eid];
+            }
+            continue;
+        }
+
+        const schema = e.schema_id || '';
+        const color = schemaColor(schema);
+        const props = e._props || {};
+        const name = props.name || eid;
+        const status = props.status || '';
+        const statusColor = status === 'active' || status === 'extracting' || status === 'on_shift' ? 'var(--green)'
+            : status === 'in_transit' ? 'var(--yellow)'
+            : status === 'loading' || status === 'returning' ? 'var(--orange)'
+            : 'var(--text2)';
+
+        // Size based on schema importance
+        const size = (schema === 'site' || schema === 'building') ? 20
+            : (schema === 'assembly_station') ? 18
+            : (schema === 'vehicle') ? 16
+            : 12;
+
+        // Look up schema icon
+        const schemaData = state.schemas[schema];
+        const iconUrl = schemaData?.icon || null;
+
+        if (state.markers[eid]) {
+            state.markers[eid].setLatLng(ll);
+            // Update icon if properties changed
+            const icon = buildEntityIcon(eid, name, color, size, status, statusColor, iconUrl);
+            state.markers[eid].setIcon(icon);
+        } else {
+            const icon = buildEntityIcon(eid, name, color, size, status, statusColor, iconUrl);
+            const marker = L.marker(ll, { icon, zIndexOffset: schema === 'site' ? 50 : 100 }).addTo(map);
+            marker.bindTooltip(`<b>${name}</b><br><span style="opacity:0.7">${schema}</span>${status ? '<br>'+status : ''}`, {
+                className: 'entity-tooltip', direction: 'top', offset: [0, -size/2]
+            });
+            marker.on('click', () => handleEntityClick(eid));
+            state.markers[eid] = marker;
+        }
+    }
+
+    // Remove markers for deleted entities
+    for (const eid of Object.keys(state.markers)) {
+        if (!seen.has(eid)) {
+            map.removeLayer(state.markers[eid]);
+            delete state.markers[eid];
+        }
+    }
+
+    // Update bounding box overlays
+    const seenBounds = new Set();
+    for (const [eid, e] of Object.entries(entities)) {
+        const ll = getEntityLatLon(e);
+        if (!ll || !e.bounds) {
+            if (boundsShapes[eid]) { boundsLayer.removeLayer(boundsShapes[eid]); delete boundsShapes[eid]; }
+            continue;
+        }
+        seenBounds.add(eid);
+        const bMin = e.bounds.min || e.bounds[0];
+        const bMax = e.bounds.max || e.bounds[1];
+        if (!bMin || !bMax) continue;
+
+        // Convert meters offset to lat/lon (approximate)
+        const mPerDegLat = 111320;
+        const mPerDegLon = 111320 * Math.cos(ll[0] * Math.PI / 180);
+        const sw = [ll[0] + bMin[1] / mPerDegLat, ll[1] + bMin[0] / mPerDegLon];
+        const ne = [ll[0] + bMax[1] / mPerDegLat, ll[1] + bMax[0] / mPerDegLon];
+
+        const schema = e.schema_id || '';
+        const color = schemaColor(schema);
+
+        if (boundsShapes[eid]) {
+            boundsShapes[eid].setBounds([sw, ne]);
+        } else {
+            const rect = L.rectangle([sw, ne], {
+                color, weight: 1.5, opacity: 0.7, fillColor: color, fillOpacity: 0.12,
+                dashArray: '4 3', interactive: true,
+            });
+            rect.on('click', () => handleEntityClick(eid));
+            rect.bindTooltip(`${(e._props||{}).name||eid} bounds`, { className: 'entity-tooltip' });
+            rect.addTo(boundsLayer);
+            boundsShapes[eid] = rect;
+        }
+    }
+    // Remove bounds for deleted entities
+    for (const eid of Object.keys(boundsShapes)) {
+        if (!seenBounds.has(eid)) {
+            boundsLayer.removeLayer(boundsShapes[eid]);
+            delete boundsShapes[eid];
+        }
+    }
+}
+
+function updateMapRelations(relations, entities) {
+    // Clear old lines
+    relationLayer.clearLayers();
+
+    for (const rel of relations) {
+        const src = entities[rel.source];
+        const tgt = entities[rel.target];
+        if (!src || !tgt) continue;
+
+        const srcLL = getEntityLatLon(src);
+        const tgtLL = getEntityLatLon(tgt);
+        if (!srcLL || !tgtLL) continue;
+
+        const color = rel.type === 'feeds_into' ? '#f97316'
+            : rel.type === 'contains' ? '#666'
+            : rel.type === 'assigned_to' ? '#a855f7'
+            : rel.type === 'monitors' ? '#22c55e'
+            : '#4a9eff';
+
+        const line = L.polyline([srcLL, tgtLL], {
+            color, weight: 2, opacity: 0.6,
+            dashArray: rel.type === 'contains' ? '4 3' : null,
+        });
+
+        // Arrow decoration
+        const midLat = (srcLL[0] + tgtLL[0]) / 2;
+        const midLon = (srcLL[1] + tgtLL[1]) / 2;
+
+        line.addTo(relationLayer);
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// Right panel rendering
+// ═══════════════════════════════════════════════════════════════════════
+async function handleEntityClick(eid) {
+    if (state.tool === 'delete') {
+        if (confirm(`Delete entity "${eid}"?`)) {
+            await fetch(API + '/entity/' + encodeURIComponent(eid), { method: 'DELETE' });
+            addEvent(`Deleted: ${eid}`);
+            if (state.selectedEntity === eid) state.selectedEntity = null;
+            await update();
+        }
+        return;
+    }
+    if (state.tool === 'relation') {
+        if (!state.relationSource) {
+            state.relationSource = eid;
+            addEvent(`Relation source: ${eid} (click target entity)`);
+            // Highlight source marker
+            const m = state.markers[eid];
+            if (m) m.getElement()?.querySelector('.entity-marker')?.classList.add('relation-src');
+        } else if (state.relationSource !== eid) {
+            // Remove highlight from source
+            const m = state.markers[state.relationSource];
+            if (m) m.getElement()?.querySelector('.entity-marker')?.classList.remove('relation-src');
+            // Show relation type popup
+            const srcLL = getEntityLatLon(state.entities[state.relationSource]);
+            const tgtLL = getEntityLatLon(state.entities[eid]);
+            const midLat = srcLL && tgtLL ? (srcLL[0] + tgtLL[0]) / 2 : 0;
+            const midLon = srcLL && tgtLL ? (srcLL[1] + tgtLL[1]) / 2 : 0;
+            showRelationPopup(state.relationSource, eid, L.latLng(midLat, midLon));
+        }
+        return;
+    }
+    selectEntity(eid);
+}
+
+function selectEntity(eid) {
+    state.selectedEntity = eid;
+    renderInspector();
+}
+
+function renderInspector() {
+    const body = document.getElementById('inspector-body');
+    const eid = state.selectedEntity;
+    if (!eid || !state.entities[eid]) {
+        body.innerHTML = '<span style="color:var(--text2)">Click an entity on the map</span>';
+        return;
+    }
+
+    const e = state.entities[eid];
+    const color = schemaColor(e.schema_id || e.schema);
+    let html = `<div style="margin-bottom:6px">
+        <span class="schema-dot" style="background:${color}"></span>
+        <span style="color:var(--accent);font-weight:bold">${eid}</span>
+        <span style="color:var(--text2);font-size:11px;margin-left:4px">${e.schema_id || e.schema || ''}</span>
+    </div>`;
+
+    // Properties (unwrapped) — click to edit
+    const props = e._props || {};
+    for (const [k, v] of Object.entries(props)) {
+        const displayVal = typeof v === 'number' ? v.toFixed(2) : String(v);
+        html += `<div class="prop-row">
+            <span class="pk">${k}</span>
+            <span class="pv prop-editable" data-entity="${eid}" data-key="${k}" data-val="${String(v).replace(/"/g, '&quot;')}">${displayVal}</span>
+        </div>`;
+    }
+
+    // Position
+    if (e.position) {
+        html += `<div class="prop-row"><span class="pk">position</span><span class="pv">[${e.position.map(v => v.toFixed(1)).join(', ')}]</span></div>`;
+    }
+
+    // Intents for this entity
+    const intents = (state.intents[eid] || []);
+    if (intents.length > 0) {
+        html += `<div style="margin-top:6px;font-size:11px;color:var(--text2)">Intents:</div>`;
+        for (const intent of intents) {
+            html += `<span class="intent-badge ${intent.direction}">${intent.direction}</span> ${intent.resource_type} `;
+        }
+    }
+
+    // Relations from/to
+    const rels = state.relations.filter(r => r.source === eid || r.target === eid);
+    if (rels.length > 0) {
+        html += `<div style="margin-top:6px;font-size:11px;color:var(--text2)">Relations:</div>`;
+        for (const r of rels) {
+            const other = r.source === eid ? r.target : r.source;
+            const dir = r.source === eid ? '->' : '<-';
+            html += `<div style="font-size:11px;padding:1px 0">${dir} <span style="color:var(--accent);cursor:pointer" onclick="selectEntity('${other}')">${other}</span> <span style="color:var(--text2)">(${r.type})</span></div>`;
+        }
+    }
+
+    // Channels section
+    html += `<div id="inspector-channels" style="margin-top:6px"></div>`;
+
+    body.innerHTML = html;
+
+    // Attach inline edit handlers
+    body.querySelectorAll('.prop-editable').forEach(el => {
+        el.addEventListener('click', () => startPropEdit(el));
+    });
+
+    // Load channels
+    loadEntityChannels(eid);
+}
+
+function startPropEdit(el) {
+    const eid = el.dataset.entity;
+    const key = el.dataset.key;
+    const oldVal = el.dataset.val;
+    const input = document.createElement('input');
+    input.className = 'prop-edit-input';
+    input.value = oldVal;
+    el.replaceWith(input);
+    input.focus();
+    input.select();
+
+    const commit = async () => {
+        let val = input.value;
+        // Auto-detect number
+        const num = Number(val);
+        if (!isNaN(num) && val.trim() !== '') val = num;
+        const body = {};
+        body[key] = val;
+        await fetch(API + '/entity/' + encodeURIComponent(eid) + '/property', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+        addEvent(`Set ${eid}.${key} = ${val}`);
+        await update();
+    };
+
+    input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') commit();
+        if (e.key === 'Escape') renderInspector();
+    });
+    input.addEventListener('blur', commit);
+}
+
+async function loadEntityChannels(eid) {
+    const container = document.getElementById('inspector-channels');
+    if (!container) return;
+    try {
+        const res = await fetch(API + '/entity/' + encodeURIComponent(eid) + '/channels');
+        if (!res.ok) { container.innerHTML = ''; return; }
+        const channels = await res.json();
+        const entries = Object.entries(channels);
+        if (entries.length === 0) { container.innerHTML = ''; return; }
+
+        container.innerHTML = '<div style="font-size:11px;color:var(--text2);margin-bottom:4px">Channels:</div>' +
+            entries.map(([name, ch]) => {
+                const val = ch.last_value?.value !== undefined ? ch.last_value.value : JSON.stringify(ch.last_value);
+                return `<div class="channel-card">
+                    <span class="ch-name">${name}</span> <span class="ch-dir">${ch.direction}</span>
+                    <div style="margin-top:2px">Last: ${val} <span style="color:var(--text2)">(${ch.history_size} entries)</span></div>
+                    <div style="display:flex;gap:4px;margin-top:4px">
+                        <button class="btn" style="font-size:10px;padding:2px 6px" onclick="showChannelHistory('${eid}','${name}',this)">History</button>
+                        <button class="btn" style="font-size:10px;padding:2px 6px" onclick="promptChannelPush('${eid}','${name}')">Push</button>
+                    </div>
+                    <div class="ch-hist-container"></div>
+                </div>`;
+            }).join('');
+    } catch { container.innerHTML = ''; }
+}
+
+async function showChannelHistory(eid, chName, btn) {
+    const container = btn.closest('.channel-card').querySelector('.ch-hist-container');
+    if (container.innerHTML) { container.innerHTML = ''; return; } // toggle
+    try {
+        const res = await fetch(API + '/entity/' + encodeURIComponent(eid) + '/channel/' + encodeURIComponent(chName) + '/history');
+        const history = await res.json();
+        container.innerHTML = '<div class="channel-history">' +
+            history.slice(-20).reverse().map(h => {
+                const t = new Date(h.timestamp).toLocaleTimeString();
+                const v = h.value?.value !== undefined ? h.value.value : JSON.stringify(h.value);
+                return `<div>${t}: ${v}</div>`;
+            }).join('') + '</div>';
+    } catch { container.innerHTML = '<div style="color:var(--red);font-size:10px">Failed to load</div>'; }
+}
+
+async function promptChannelPush(eid, chName) {
+    const val = prompt(`Push value to ${eid}.${chName}:`);
+    if (val === null) return;
+    let parsed = val;
+    const num = Number(val);
+    if (!isNaN(num) && val.trim() !== '') parsed = num;
+    await fetch(API + '/entity/' + encodeURIComponent(eid) + '/channel/' + encodeURIComponent(chName) + '/push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ value: parsed }),
+    });
+    addEvent(`Pushed to ${eid}.${chName}: ${val}`);
+    if (state.selectedEntity === eid) loadEntityChannels(eid);
+}
+
+function renderEntityList(entities) {
+    const list = document.getElementById('entity-list');
+    const count = document.getElementById('entity-count');
+    const ids = Object.keys(entities);
+    count.textContent = ids.length;
+
+    // Show first 50 entities
+    const shown = ids.slice(0, 50);
+    list.innerHTML = shown.map(eid => {
+        const e = entities[eid];
+        const schema = e.schema_id || '';
+        const color = schemaColor(schema);
+        const sel = eid === state.selectedEntity ? 'border-color:var(--accent)' : '';
+        const name = (e._props || {}).name || '';
+        const nameHtml = name ? `<span style="color:var(--text);font-size:11px;margin-left:4px">${name}</span>` : '';
+        return `<div class="entity-card" style="${sel}" onclick="selectEntity('${eid}')">
+            <span class="schema-dot" style="background:${color}"></span>
+            <span class="eid">${eid}</span>
+            <span class="schema">${schema}</span>${nameHtml}
+        </div>`;
+    }).join('');
+
+    if (ids.length > 50)
+        list.innerHTML += `<div style="color:var(--text2);font-size:11px;padding:4px">...and ${ids.length - 50} more</div>`;
+}
+
+function renderContracts(contracts) {
+    const list = document.getElementById('contract-list');
+    const entries = Object.entries(contracts || {});
+    if (entries.length === 0) {
+        list.innerHTML = '<span style="color:var(--text2);font-size:11px">No active contracts</span>';
+        return;
+    }
+    list.innerHTML = entries.map(([cid, c]) => {
+        const cls = c.status === 'expired' || c.status === 'breached' ? 'expired' : '';
+        const parties = (c.party_ids || []).join(', ');
+        return `<div class="contract-card ${cls}">
+            <div><b>${cid}</b> <span style="color:var(--text2)">${c.status || ''}</span></div>
+            <div style="font-size:11px;color:var(--text2)">${parties}</div>
+        </div>`;
+    }).join('');
+}
+
+function renderWorkflows(workflows) {
+    const list = document.getElementById('workflow-list');
+    const entries = Object.entries(workflows || {});
+    if (entries.length === 0) {
+        list.innerHTML = '<span style="color:var(--text2);font-size:11px">No active workflows</span>';
+        return;
+    }
+    list.innerHTML = entries.map(([wid, w]) => {
+        const stepsHtml = (w.steps || []).map(s => {
+            const cls = s.id === w.current_step_id ? 'current' : '';
+            return `<span class="wf-step ${cls}">${s.id || s.label || '?'}</span>`;
+        }).join('');
+        return `<div class="workflow-card">
+            <div><b>${w.def_id || wid}</b></div>
+            <div class="wf-steps">${stepsHtml}</div>
+        </div>`;
+    }).join('');
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// Performance panel
+// ═══════════════════════════════════════════════════════════════════════
+function renderPerf(perf) {
+    const body = document.getElementById('perf-body');
+    const entries = Object.entries(perf).filter(([k]) => !k.startsWith('_'));
+    if (entries.length === 0) {
+        body.innerHTML = '<span style="color:var(--text2)">No perf data yet</span>';
+        return;
+    }
+
+    // Sort by total time descending
+    entries.sort((a, b) => (b[1].total_us || 0) - (a[1].total_us || 0));
+    const maxTotal = entries[0]?.[1]?.total_us || 1;
+
+    body.innerHTML = entries.slice(0, 20).map(([name, s]) => {
+        const avg = s.calls > 0 ? Math.round(s.total_us / s.calls) : 0;
+        const pct = Math.round((s.total_us / maxTotal) * 100);
+        return `<div class="perf-row">
+            <span class="label">${name}</span>
+            <span class="val">${avg}us (${s.calls}x)</span>
+        </div>
+        <div class="perf-bar"><div class="fill" style="width:${pct}%"></div></div>`;
+    }).join('');
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// Event log — polls server EventBus + local events
+// ═══════════════════════════════════════════════════════════════════════
+const MAX_EVENTS = 50;
+const eventLog = [];
+let lastEventTs = 0;
+let eventFilter = '';  // '' = all, or severity name
+
+function addEvent(text, type) {
+    const time = new Date().toLocaleTimeString();
+    eventLog.unshift({ time, text, type: type || 'local', severity: 'info' });
+    if (eventLog.length > MAX_EVENTS) eventLog.pop();
+    renderEvents();
+}
+
+async function pollServerEvents() {
+    try {
+        const url = API + '/events?limit=30' + (lastEventTs ? '&since=' + lastEventTs : '');
+        const res = await fetch(url);
+        const events = await res.json();
+        for (const ev of events.reverse()) {
+            if (ev.timestamp > lastEventTs) lastEventTs = ev.timestamp;
+            const severity = '';
+            // Look up severity from event defs
+            const time = new Date(ev.timestamp).toLocaleTimeString();
+            const existing = eventLog.find(e => e.serverId === ev.id);
+            if (!existing) {
+                eventLog.unshift({
+                    time, text: `${ev.event} [${ev.entity_id}]`,
+                    type: 'server', severity: severity || 'info',
+                    entityId: ev.entity_id, serverId: ev.id
+                });
+            }
+        }
+        while (eventLog.length > MAX_EVENTS) eventLog.pop();
+        renderEvents();
+    } catch {}
+}
+
+function renderEvents() {
+    const el = document.getElementById('events');
+    const filtered = eventFilter ? eventLog.filter(e => e.severity === eventFilter) : eventLog;
+    const sevColors = { info: 'var(--accent)', warning: 'var(--yellow)', critical: 'var(--red)', action: 'var(--purple)' };
+    el.innerHTML = `<div style="display:flex;gap:4px;margin-bottom:4px;align-items:center">
+        <b style="color:var(--text2)">Events</b>
+        <span style="flex:1"></span>
+        <button class="btn" style="font-size:9px;padding:1px 4px;${!eventFilter?'background:var(--accent);color:#fff':''}" onclick="eventFilter='';renderEvents()">All</button>
+        <button class="btn sev-info" style="font-size:9px;padding:1px 4px;${eventFilter==='info'?'opacity:1':'opacity:0.5'}" onclick="eventFilter='info';renderEvents()">info</button>
+        <button class="btn sev-warning" style="font-size:9px;padding:1px 4px;${eventFilter==='warning'?'opacity:1':'opacity:0.5'}" onclick="eventFilter='warning';renderEvents()">warn</button>
+        <button class="btn sev-critical" style="font-size:9px;padding:1px 4px;${eventFilter==='critical'?'opacity:1':'opacity:0.5'}" onclick="eventFilter='critical';renderEvents()">crit</button>
+    </div>` +
+    filtered.map(ev => {
+        const color = ev.type === 'server' ? (sevColors[ev.severity] || 'var(--accent)') : 'var(--text2)';
+        const clickAttr = ev.entityId ? `style="cursor:pointer" onclick="selectEntity('${ev.entityId}')"` : '';
+        return `<div class="ev" ${clickAttr}><span style="color:var(--text2)">${ev.time}</span> <span style="color:${color}">${ev.text}</span></div>`;
+    }).join('');
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// Main update loop
+// ═══════════════════════════════════════════════════════════════════════
+let prevEntityCount = 0;
+let prevContractCount = 0;
+
+async function update() {
+    try {
+        const data = await fetchState();
+
+        // Parse entities — unwrap {type,value} property format from toJson()
+        const entities = {};
+        if (data.entities) {
+            const raw = Array.isArray(data.entities) ? data.entities : Object.values(data.entities);
+            for (const e of raw) {
+                if (!e.id) continue;
+                e._props = unwrapAllProps(e.properties);
+                entities[e.id] = e;
+            }
+        }
+
+        // Parse relations
+        const relations = data.relations || [];
+
+        // Parse contracts
+        const contracts = data.contracts || {};
+
+        // Parse workflow instances
+        const workflows = data.workflow_instances || {};
+
+        // Parse intents by entity
+        const intents = {};
+        if (data.intents) {
+            const intentList = Array.isArray(data.intents) ? data.intents : Object.values(data.intents);
+            for (const intent of intentList) {
+                const eid = intent.entity_id;
+                if (!intents[eid]) intents[eid] = [];
+                intents[eid].push(intent);
+            }
+        }
+
+        // Update state
+        state.entities = entities;
+        state.relations = relations;
+        state.contracts = contracts;
+        state.workflows = workflows;
+        state.intents = intents;
+        state.tick = data.tick || 0;
+
+        // Update top bar stats
+        document.getElementById('s-entities').textContent = Object.keys(entities).length;
+        document.getElementById('s-relations').textContent = relations.length;
+        document.getElementById('s-contracts').textContent = Object.keys(contracts).length;
+        document.getElementById('s-workflows').textContent = Object.keys(workflows).length;
+        document.getElementById('s-tick').textContent = state.tick;
+
+        // Log new entities/contracts
+        const ec = Object.keys(entities).length;
+        if (ec !== prevEntityCount) {
+            if (prevEntityCount > 0)
+                addEvent(`Entity count changed: ${prevEntityCount} -> ${ec}`);
+            prevEntityCount = ec;
+        }
+        const cc = Object.keys(contracts).length;
+        if (cc !== prevContractCount) {
+            if (prevContractCount > 0)
+                addEvent(`Contract count changed: ${prevContractCount} -> ${cc}`);
+            prevContractCount = cc;
+        }
+
+        // Render
+        updateMapEntities(entities);
+        updateMapRelations(relations, entities);
+        renderEntityList(entities);
+        renderInspector();
+        renderContracts(contracts);
+        renderWorkflows(workflows);
+
+        // Auto-fit map on first data
+        if (ec > 0 && !state.mapFitted) {
+            const bounds = [];
+            for (const e of Object.values(entities)) {
+                const ll = getEntityLatLon(e);
+                if (ll) bounds.push(ll);
+            }
+            if (bounds.length > 0) {
+                map.fitBounds(L.latLngBounds(bounds).pad(0.3));
+                state.mapFitted = true;
+            }
+        }
+    } catch (err) {
+        // Server not ready yet
+    }
+}
+
+async function updatePerf() {
+    try {
+        const perf = await fetchPerf();
+        state.perf = perf;
+        renderPerf(perf);
+    } catch (err) {}
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// LLM prompt handling
+// ═══════════════════════════════════════════════════════════════════════
+document.getElementById('btn-llm-send').addEventListener('click', async () => {
+    const textarea = document.getElementById('llm-prompt');
+    const text = textarea.value.trim();
+    if (!text) return;
+
+    const statusEl = document.getElementById('llm-status');
+    statusEl.textContent = 'Parsing...';
+
+    try {
+        // Try to parse as JSON operations directly
+        let operations;
+        try {
+            const parsed = JSON.parse(text);
+            operations = Array.isArray(parsed) ? parsed : (parsed.operations || [parsed]);
+        } catch {
+            statusEl.textContent = 'Input must be valid JSON operations array';
+            return;
+        }
+
+        statusEl.textContent = `Executing ${operations.length} operations...`;
+        const result = await postLLMOps(operations);
+        statusEl.textContent = `Done: ${result.ok} ok, ${result.errors} errors`;
+        addEvent(`LLM batch: ${result.ok} ok, ${result.errors} errors`);
+
+        if (result.errors > 0) {
+            const errs = result.results.filter(r => r.status === 'error');
+            for (const e of errs)
+                addEvent(`  Error: ${e.op} - ${e.message}`, 'error');
+        }
+
+        // Trigger immediate refresh
+        await update();
+    } catch (err) {
+        statusEl.textContent = 'Error: ' + err.message;
+    }
+});
+
+document.getElementById('llm-prompt').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        document.getElementById('btn-llm-send').click();
+    }
+});
+
+document.getElementById('btn-llm-examples').addEventListener('click', async () => {
+    try {
+        const examples = await fetchLLMExamples();
+        const ex = examples[Math.floor(Math.random() * examples.length)];
+        const textarea = document.getElementById('llm-prompt');
+        const statusEl = document.getElementById('llm-status');
+
+        textarea.value = JSON.stringify(ex.operations, null, 2);
+        statusEl.textContent = `Executing "${ex.category}": ${ex.prompt.slice(0, 50)}...`;
+
+        // Auto-execute the example
+        const result = await postLLMOps(ex.operations);
+        statusEl.textContent = `${ex.category}: ${result.ok} ok, ${result.errors} errors`;
+        addEvent(`Example "${ex.category}": ${result.ok} entities/relations created`);
+
+        if (result.errors > 0) {
+            const errs = result.results.filter(r => r.status === 'error');
+            for (const e of errs)
+                addEvent(`  Error: ${e.op} - ${e.message}`, 'error');
+        }
+
+        await update();
+    } catch (err) {
+        document.getElementById('llm-status').textContent = 'Failed: ' + err.message;
+    }
+});
+
+// ═══════════════════════════════════════════════════════════════════════
+// Button handlers
+// ═══════════════════════════════════════════════════════════════════════
+document.getElementById('btn-reset').addEventListener('click', async () => {
+    if (!confirm('Reset all world state?')) return;
+    await fetch(API + '/reset', { method: 'POST' });
+    state.mapFitted = false;
+    prevEntityCount = 0;
+    prevContractCount = 0;
+    addEvent('World reset');
+    await update();
+});
+
+document.getElementById('btn-run-match').addEventListener('click', async () => {
+    await fetch(API + '/match/run', { method: 'POST' });
+    addEvent('Matching executed');
+    await update();
+});
+
+// ── Save/Load ────────────────────────────────────────────────────
+document.getElementById('btn-save').addEventListener('click', async () => {
+    try {
+        const res = await fetch(API + '/save', { method: 'POST' });
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'surds_state.json';
+        a.click();
+        URL.revokeObjectURL(url);
+        addEvent('State saved to file');
+    } catch (err) { addEvent('Save failed: ' + err.message, 'error'); }
+});
+
+document.getElementById('btn-load').addEventListener('click', () => {
+    document.getElementById('file-load').click();
+});
+
+document.getElementById('file-load').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+        const text = await file.text();
+        const json = JSON.parse(text);
+        await fetch(API + '/load', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(json),
+        });
+        state.mapFitted = false;
+        prevEntityCount = 0;
+        prevContractCount = 0;
+        addEvent('State loaded from file');
+        await update();
+    } catch (err) { addEvent('Load failed: ' + err.message, 'error'); }
+    e.target.value = ''; // reset file input
+});
+
+// Scenario dropdown
+async function loadScenarios() {
+    try {
+        const res = await fetch(API + '/scenarios');
+        const names = await res.json();
+        const sel = document.getElementById('scenario-select');
+        sel.innerHTML = '<option value="">Scenarios...</option>' +
+            names.map(n => `<option value="${n}">${n}</option>`).join('') +
+            '<option value="__save__">Save Current...</option>';
+    } catch {}
+}
+
+document.getElementById('scenario-select').addEventListener('change', async (e) => {
+    const val = e.target.value;
+    if (!val) return;
+    if (val === '__save__') {
+        const name = prompt('Scenario name:');
+        if (!name) { e.target.value = ''; return; }
+        await fetch(API + '/scenario/save', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name }),
+        });
+        addEvent(`Scenario saved: ${name}`);
+        await loadScenarios();
+        e.target.value = '';
+        return;
+    }
+    // Load scenario
+    await fetch(API + '/scenario/load', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: val }),
+    });
+    state.mapFitted = false;
+    prevEntityCount = 0;
+    prevContractCount = 0;
+    addEvent(`Scenario loaded: ${val}`);
+    await update();
+    e.target.value = '';
+});
+
+document.getElementById('btn-fetch-osm').addEventListener('click', async () => {
+    const center = map.getCenter();
+    const bounds = map.getBounds();
+    const statusEl = document.getElementById('llm-status');
+    statusEl.textContent = 'Fetching OSM data...';
+
+    try {
+        // Ask server for the overpass query
+        const res = await fetch(API + '/osm/fetch', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                lat: center.lat, lon: center.lng,
+                radius_km: Math.max(0.5, map.distance(bounds.getNorthEast(), bounds.getSouthWest()) / 2000)
+            }),
+        });
+        const data = await res.json();
+
+        if (data.overpass_query) {
+            statusEl.textContent = 'Querying Overpass API...';
+            // Fetch from Overpass
+            const overpassRes = await fetch('https://overpass-api.de/api/interpreter', {
+                method: 'POST',
+                body: 'data=' + encodeURIComponent(data.overpass_query),
+            });
+            const osmData = await overpassRes.json();
+
+            // Send back to server
+            const loadRes = await fetch(API + '/osm/load', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ tile_id: data.tile_id, data: osmData }),
+            });
+            const loadData = await loadRes.json();
+            statusEl.textContent = `OSM loaded: ${loadData.nodes} nodes, ${loadData.ways} ways, ${loadData.buildings} buildings`;
+            addEvent(`OSM tile loaded: ${loadData.buildings} buildings, ${loadData.roads} roads`);
+        } else {
+            statusEl.textContent = `OSM tile created: ${data.nodes} nodes, ${data.ways} ways`;
+        }
+    } catch (err) {
+        statusEl.textContent = 'OSM error: ' + err.message;
+    }
+});
+
+// ═══════════════════════════════════════════════════════════════════════
+// Start
+// ═══════════════════════════════════════════════════════════════════════
+(async function init() {
+    // Initial fetch
+    await update();
+    await updatePerf();
+    await loadSchemas();
+    await loadScenarios();
+
+    // Hide loading
+    document.getElementById('loading').classList.add('hidden');
+
+    // Polling loops
+    setInterval(update, 500);
+    setInterval(updatePerf, 5000);
+    setInterval(pollServerEvents, 2000);
+
+    addEvent('Platform connected');
+})();
+</script>
+</body>
+</html>

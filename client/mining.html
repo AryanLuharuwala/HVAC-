@@ -1,0 +1,825 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Surds — Mining Operation</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    background: #0a0a0f; color: #c8c8d0;
+    font-family: 'Courier New', monospace;
+    overflow: hidden; display: flex; flex-direction: column; height: 100vh;
+}
+
+/* ── Top HUD ──────────────────────────────────────────── */
+#hud {
+    display: flex; gap: 16px; padding: 8px 14px;
+    background: rgba(10,10,15,0.95); border-bottom: 1px solid #1a1a2e;
+    font-size: 11px; align-items: center; flex-shrink: 0; flex-wrap: wrap;
+}
+.hud-group { display: flex; gap: 6px; align-items: center; padding: 0 10px; border-right: 1px solid #1a1a2e; }
+.hud-group:last-child { border-right: none; }
+.hud-label { color: #555; }
+.hud-val { color: #4fc3f7; font-weight: bold; }
+.hud-warn { color: #ff9800; }
+.hud-good { color: #66bb6a; }
+
+/* ── Main area ────────────────────────────────────────── */
+#main { display: flex; flex: 1; overflow: hidden; }
+
+/* ── Canvas ───────────────────────────────────────────── */
+#canvas-wrap { flex: 1; position: relative; }
+canvas { width: 100%; height: 100%; display: block; }
+
+/* ── Right panel ──────────────────────────────────────── */
+#panel {
+    width: 340px; flex-shrink: 0;
+    background: rgba(10,10,15,0.95); border-left: 1px solid #1a1a2e;
+    overflow-y: auto; font-size: 11px; padding: 10px;
+    display: flex; flex-direction: column; gap: 10px;
+}
+.panel-section {
+    background: rgba(20,20,30,0.6); padding: 8px; border-radius: 4px;
+}
+.panel-section h3 {
+    color: #4fc3f7; font-size: 12px; margin-bottom: 6px;
+    border-bottom: 1px solid #1a1a2e; padding-bottom: 4px;
+}
+.prop-row { display: flex; justify-content: space-between; padding: 2px 0; }
+.prop-key { color: #666; }
+.prop-val { color: #c8c8d0; text-align: right; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+
+/* ── Contracts / Workflows ────────────────────────────── */
+.contract-card, .workflow-card {
+    background: rgba(15,15,25,0.8); padding: 6px 8px; border-radius: 3px;
+    margin-bottom: 4px; border-left: 3px solid #4fc3f7;
+}
+.contract-card.fulfilled { border-left-color: #66bb6a; }
+.contract-card.breached { border-left-color: #f44336; }
+.workflow-card .steps {
+    display: flex; gap: 2px; margin-top: 4px; flex-wrap: wrap;
+}
+.workflow-card .step {
+    padding: 2px 6px; border-radius: 2px; font-size: 9px;
+    background: #1a1a2e; color: #555;
+}
+.workflow-card .step.current { background: #4fc3f7; color: #0a0a0f; font-weight: bold; }
+.workflow-card .step.done { background: #1a3a2e; color: #66bb6a; }
+
+/* ── Bottom bar ───────────────────────────────────────── */
+#bottom {
+    height: 100px; flex-shrink: 0;
+    background: rgba(10,10,15,0.95); border-top: 1px solid #1a1a2e;
+    display: flex; overflow: hidden;
+}
+#events {
+    flex: 1; overflow-y: auto; font-size: 10px; padding: 6px 10px;
+}
+.event-entry { padding: 1px 0; color: #555; }
+.event-entry.contract { color: #4fc3f7; }
+.event-entry.workflow { color: #ab47bc; }
+.event-entry.depletion { color: #ff9800; }
+
+#stats {
+    width: 280px; padding: 8px; font-size: 10px;
+    border-left: 1px solid #1a1a2e; display: flex; flex-direction: column; gap: 3px;
+}
+.stat-row { display: flex; justify-content: space-between; }
+.stat-label { color: #555; }
+.stat-val { color: #4fc3f7; }
+
+/* ── Legend ────────────────────────────────────────────── */
+.legend { display: flex; gap: 10px; flex-wrap: wrap; padding: 4px 0; }
+.legend-item { display: flex; align-items: center; gap: 4px; font-size: 9px; color: #666; }
+.legend-dot { width: 8px; height: 8px; border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<div id="hud">
+    <div class="hud-group">
+        <span class="hud-label">TICK:</span>
+        <span class="hud-val" id="hud-tick">0</span>
+    </div>
+    <div class="hud-group">
+        <span class="hud-label">ENTITIES:</span>
+        <span class="hud-val" id="hud-entities">0</span>
+    </div>
+    <div class="hud-group">
+        <span class="hud-label">CONTRACTS:</span>
+        <span class="hud-val" id="hud-contracts">0</span>
+    </div>
+    <div class="hud-group">
+        <span class="hud-label">WORKFLOWS:</span>
+        <span class="hud-val" id="hud-workflows">0</span>
+    </div>
+    <div class="hud-group">
+        <span class="hud-label">INTENTS:</span>
+        <span class="hud-val" id="hud-intents">0</span>
+    </div>
+    <div class="hud-group">
+        <span class="hud-label">STATUS:</span>
+        <span class="hud-good" id="hud-status">connecting...</span>
+    </div>
+</div>
+
+<div id="main">
+    <div id="canvas-wrap">
+        <canvas id="canvas"></canvas>
+    </div>
+    <div id="panel">
+        <div class="panel-section">
+            <h3>ENTITY INSPECTOR</h3>
+            <div id="inspector-content">
+                <span style="color:#555">Click an entity on the canvas</span>
+            </div>
+        </div>
+        <div class="panel-section">
+            <h3>CONTRACTS</h3>
+            <div id="contracts-list"></div>
+        </div>
+        <div class="panel-section">
+            <h3>WORKFLOWS</h3>
+            <div id="workflows-list"></div>
+        </div>
+        <div class="panel-section">
+            <h3>LEGEND</h3>
+            <div class="legend">
+                <div class="legend-item"><div class="legend-dot" style="background:#8d6e63"></div>Seam</div>
+                <div class="legend-item"><div class="legend-dot" style="background:#fdd835"></div>Excavator</div>
+                <div class="legend-item"><div class="legend-dot" style="background:#ff9800"></div>Conveyor</div>
+                <div class="legend-item"><div class="legend-dot" style="background:#ef5350"></div>Crusher</div>
+                <div class="legend-item"><div class="legend-dot" style="background:#ffb74d"></div>Stockpile</div>
+                <div class="legend-item"><div class="legend-dot" style="background:#42a5f5"></div>Truck</div>
+                <div class="legend-item"><div class="legend-dot" style="background:#ab47bc"></div>Factory</div>
+                <div class="legend-item"><div class="legend-dot" style="background:#66bb6a"></div>Industry</div>
+                <div class="legend-item"><div class="legend-dot" style="background:#616161"></div>Waste</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="bottom">
+    <div id="events"></div>
+    <div id="stats">
+        <div class="stat-row"><span class="stat-label">Coal Seam Remaining:</span><span class="stat-val" id="stat-coal">-</span></div>
+        <div class="stat-row"><span class="stat-label">Iron Seam Remaining:</span><span class="stat-val" id="stat-iron">-</span></div>
+        <div class="stat-row"><span class="stat-label">Coal Ore Stockpile:</span><span class="stat-val" id="stat-coal-ore">-</span></div>
+        <div class="stat-row"><span class="stat-label">Iron Ore Stockpile:</span><span class="stat-val" id="stat-iron-ore">-</span></div>
+        <div class="stat-row"><span class="stat-label">Waste Dumped:</span><span class="stat-val" id="stat-waste">-</span></div>
+        <div class="stat-row"><span class="stat-label">Factory Input Buffer:</span><span class="stat-val" id="stat-factory-in">-</span></div>
+        <div class="stat-row"><span class="stat-label">Factory Output Buffer:</span><span class="stat-val" id="stat-factory-out">-</span></div>
+        <div class="stat-row"><span class="stat-label">Metal Delivered:</span><span class="stat-val" id="stat-delivered">-</span></div>
+    </div>
+</div>
+
+<script>
+// ── State ────────────────────────────────────────────────────────────────────
+
+let state = null;
+let selectedEntityId = null;
+let prevContracts = {};
+let eventLog = [];
+let cam = { x: 100, y: 80, zoom: 1.6 };
+let dragging = false;
+let dragStart = { x: 0, y: 0 };
+let camStart = { x: 0, y: 0 };
+
+// ── Colors by schema ─────────────────────────────────────────────────────────
+
+const SCHEMA_COLORS = {
+    seam:           '#8d6e63',
+    excavator:      '#fdd835',
+    conveyor_belt:  '#ff9800',
+    crusher:        '#ef5350',
+    stockpile:      '#ffb74d',
+    truck:          '#42a5f5',
+    factory:        '#ab47bc',
+    industry:       '#66bb6a',
+    waste_dump:     '#616161'
+};
+
+const SCHEMA_SIZES = {
+    seam: 30, excavator: 16, conveyor_belt: 14, crusher: 20,
+    stockpile: 22, truck: 12, factory: 26, industry: 24, waste_dump: 20
+};
+
+const SCHEMA_SHAPES = {
+    seam: 'rect', excavator: 'triangle', conveyor_belt: 'rect',
+    crusher: 'diamond', stockpile: 'rect', truck: 'circle',
+    factory: 'rect', industry: 'rect', waste_dump: 'rect'
+};
+
+// ── Canvas Setup ─────────────────────────────────────────────────────────────
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+function resize() {
+    const wrap = document.getElementById('canvas-wrap');
+    canvas.width = wrap.clientWidth * devicePixelRatio;
+    canvas.height = wrap.clientHeight * devicePixelRatio;
+    canvas.style.width = wrap.clientWidth + 'px';
+    canvas.style.height = wrap.clientHeight + 'px';
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ── Camera controls ──────────────────────────────────────────────────────────
+
+canvas.addEventListener('mousedown', e => {
+    dragging = true;
+    dragStart = { x: e.clientX, y: e.clientY };
+    camStart = { x: cam.x, y: cam.y };
+});
+
+canvas.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    cam.x = camStart.x - (e.clientX - dragStart.x) / cam.zoom;
+    cam.y = camStart.y - (e.clientY - dragStart.y) / cam.zoom;
+});
+
+canvas.addEventListener('mouseup', e => {
+    if (dragging && Math.abs(e.clientX - dragStart.x) < 5 && Math.abs(e.clientY - dragStart.y) < 5) {
+        handleClick(e);
+    }
+    dragging = false;
+});
+
+canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    const factor = e.deltaY > 0 ? 0.9 : 1.1;
+    cam.zoom = Math.max(0.3, Math.min(5, cam.zoom * factor));
+}, { passive: false });
+
+// ── Click to select entity ───────────────────────────────────────────────────
+
+function handleClick(e) {
+    if (!state || !state.entities) return;
+    const rect = canvas.getBoundingClientRect();
+    const mx = (e.clientX - rect.left) * devicePixelRatio;
+    const my = (e.clientY - rect.top) * devicePixelRatio;
+
+    // Convert to world coordinates
+    const wx = (mx / devicePixelRatio - canvas.width / devicePixelRatio / 2) / cam.zoom + cam.x;
+    const wy = (my / devicePixelRatio - canvas.height / devicePixelRatio / 2) / cam.zoom + cam.y;
+
+    let closest = null;
+    let closestDist = 30;
+
+    for (const [id, ent] of Object.entries(state.entities)) {
+        if (!ent.position) continue;
+        const ex = ent.position[0];
+        const ey = ent.position[1];
+        const dist = Math.sqrt((wx - ex) ** 2 + (wy - ey) ** 2);
+        if (dist < closestDist) {
+            closestDist = dist;
+            closest = id;
+        }
+    }
+
+    selectedEntityId = closest;
+    updateInspector();
+}
+
+// ── Fetch state ──────────────────────────────────────────────────────────────
+
+async function fetchState() {
+    try {
+        const resp = await fetch('/state');
+        state = await resp.json();
+        document.getElementById('hud-status').textContent = 'live';
+        document.getElementById('hud-status').className = 'hud-good';
+        updateHUD();
+        updateStats();
+        updateContracts();
+        updateWorkflows();
+        updateInspector();
+        detectEvents();
+    } catch (e) {
+        document.getElementById('hud-status').textContent = 'disconnected';
+        document.getElementById('hud-status').className = 'hud-warn';
+    }
+}
+
+// ── HUD ──────────────────────────────────────────────────────────────────────
+
+function updateHUD() {
+    if (!state) return;
+    document.getElementById('hud-tick').textContent = state.tick || 0;
+    document.getElementById('hud-entities').textContent = Object.keys(state.entities || {}).length;
+    document.getElementById('hud-contracts').textContent = Object.keys(state.contracts || {}).length;
+    document.getElementById('hud-workflows').textContent = Object.keys(state.workflow_instances || {}).length;
+    document.getElementById('hud-intents').textContent = Object.keys(state.intents || {}).length;
+}
+
+// ── Stats ────────────────────────────────────────────────────────────────────
+
+function getEntityProp(id, prop) {
+    if (!state || !state.entities || !state.entities[id]) return 0;
+    const p = state.entities[id].properties;
+    if (!p || p[prop] === undefined) return 0;
+    const v = p[prop];
+    if (typeof v === 'object' && v !== null) return v.value !== undefined ? v.value : 0;
+    return v;
+}
+
+function fmt(n) {
+    if (typeof n !== 'number') return '0';
+    return n >= 1000 ? (n / 1000).toFixed(1) + 'k' : n.toFixed(1);
+}
+
+function updateStats() {
+    document.getElementById('stat-coal').textContent = fmt(getEntityProp('seam-coal', 'remaining_tonnes')) + 't';
+    document.getElementById('stat-iron').textContent = fmt(getEntityProp('seam-iron', 'remaining_tonnes')) + 't';
+    document.getElementById('stat-coal-ore').textContent = fmt(getEntityProp('stockpile-coal-ore', 'tonnes')) + 't';
+    document.getElementById('stat-iron-ore').textContent = fmt(getEntityProp('stockpile-iron-ore', 'tonnes')) + 't';
+    document.getElementById('stat-waste').textContent = fmt(getEntityProp('waste-dump-01', 'tonnes')) + 't';
+    document.getElementById('stat-factory-in').textContent = fmt(getEntityProp('factory-smelter', 'input_buffer')) + 't';
+    document.getElementById('stat-factory-out').textContent = fmt(getEntityProp('factory-smelter', 'output_buffer')) + 't';
+    document.getElementById('stat-delivered').textContent = fmt(getEntityProp('industry-steelworks', 'received_total')) + 't';
+}
+
+// ── Inspector ────────────────────────────────────────────────────────────────
+
+function updateInspector() {
+    const el = document.getElementById('inspector-content');
+    if (!state || !selectedEntityId || !state.entities[selectedEntityId]) {
+        el.innerHTML = '<span style="color:#555">Click an entity on the canvas</span>';
+        return;
+    }
+
+    const ent = state.entities[selectedEntityId];
+    let html = `<div class="prop-row"><span class="prop-key">id</span><span class="prop-val" style="color:#4fc3f7">${selectedEntityId}</span></div>`;
+    html += `<div class="prop-row"><span class="prop-key">schema</span><span class="prop-val">${ent.schema_id}</span></div>`;
+
+    if (ent.position) {
+        html += `<div class="prop-row"><span class="prop-key">position</span><span class="prop-val">[${ent.position.map(p => p.toFixed(1)).join(', ')}]</span></div>`;
+    }
+
+    if (ent.properties) {
+        html += '<div style="margin-top:6px; border-top:1px solid #1a1a2e; padding-top:4px">';
+        for (const [k, v] of Object.entries(ent.properties)) {
+            let display = v;
+            if (typeof v === 'object' && v !== null) display = v.value !== undefined ? v.value : JSON.stringify(v);
+            if (typeof display === 'number') display = display.toFixed(2);
+            html += `<div class="prop-row"><span class="prop-key">${k}</span><span class="prop-val">${display}</span></div>`;
+        }
+        html += '</div>';
+    }
+
+    // Show intents for this entity
+    if (state.intents) {
+        const entityIntents = Object.values(state.intents).filter(i => i.entity_id === selectedEntityId);
+        if (entityIntents.length > 0) {
+            html += '<div style="margin-top:6px; border-top:1px solid #1a1a2e; padding-top:4px; color:#ab47bc">Intents:</div>';
+            for (const i of entityIntents) {
+                const dir = i.direction === 'offer' ? 'OFFER' : 'NEED';
+                html += `<div class="prop-row"><span class="prop-key">${dir}</span><span class="prop-val">${i.resource_type} [${i.status}]</span></div>`;
+            }
+        }
+    }
+
+    // Show contracts involving this entity
+    if (state.contracts) {
+        const entityContracts = Object.values(state.contracts).filter(c => c.party_ids && c.party_ids.includes(selectedEntityId));
+        if (entityContracts.length > 0) {
+            html += '<div style="margin-top:6px; border-top:1px solid #1a1a2e; padding-top:4px; color:#4fc3f7">Contracts:</div>';
+            for (const c of entityContracts) {
+                const other = c.party_ids.filter(p => p !== selectedEntityId).join(', ');
+                html += `<div class="prop-row"><span class="prop-key">${c.resource_type}</span><span class="prop-val">${other} [${c.status}]</span></div>`;
+            }
+        }
+    }
+
+    // Show relations
+    if (state.relations) {
+        const rels = state.relations.filter(r => r.source_id === selectedEntityId || r.target_id === selectedEntityId);
+        if (rels.length > 0) {
+            html += '<div style="margin-top:6px; border-top:1px solid #1a1a2e; padding-top:4px; color:#ff9800">Relations:</div>';
+            for (const r of rels) {
+                const dir = r.source_id === selectedEntityId ? '\u2192' : '\u2190';
+                const other = r.source_id === selectedEntityId ? r.target_id : r.source_id;
+                html += `<div class="prop-row"><span class="prop-key">${r.type} ${dir}</span><span class="prop-val">${other}</span></div>`;
+            }
+        }
+    }
+
+    el.innerHTML = html;
+}
+
+// ── Contracts panel ──────────────────────────────────────────────────────────
+
+function updateContracts() {
+    if (!state || !state.contracts) return;
+    const el = document.getElementById('contracts-list');
+    let html = '';
+
+    for (const [id, c] of Object.entries(state.contracts)) {
+        const parties = (c.party_ids || []).join(' \u2194 ');
+        html += `<div class="contract-card ${c.status}">`;
+        html += `<div style="color:#4fc3f7; font-size:10px">${c.resource_type}</div>`;
+        html += `<div style="font-size:9px; color:#888">${parties}</div>`;
+        html += `<div style="font-size:9px; color:${c.status === 'active' ? '#66bb6a' : '#ff9800'}">${c.status}</div>`;
+        html += '</div>';
+    }
+
+    if (!html) html = '<span style="color:#555">No contracts</span>';
+    el.innerHTML = html;
+}
+
+// ── Workflows panel ──────────────────────────────────────────────────────────
+
+function updateWorkflows() {
+    if (!state || !state.workflow_instances || !state.workflow_defs) return;
+    const el = document.getElementById('workflows-list');
+    let html = '';
+
+    for (const [id, wi] of Object.entries(state.workflow_instances)) {
+        const def = state.workflow_defs[wi.def_id];
+        if (!def) continue;
+
+        html += `<div class="workflow-card">`;
+        html += `<div style="color:#ab47bc; font-size:10px">${def.label || wi.def_id}</div>`;
+        html += `<div style="font-size:9px; color:${wi.status === 'running' ? '#66bb6a' : '#888'}">${wi.status}</div>`;
+        html += `<div class="steps">`;
+
+        if (def.steps) {
+            let passedCurrent = false;
+            for (const step of def.steps) {
+                let cls = 'step';
+                if (step.id === wi.current_step_id) { cls += ' current'; passedCurrent = true; }
+                else if (!passedCurrent) cls += ' done';
+                html += `<div class="${cls}">${step.label || step.id}</div>`;
+            }
+        }
+
+        html += '</div></div>';
+    }
+
+    if (!html) html = '<span style="color:#555">No workflows</span>';
+    el.innerHTML = html;
+}
+
+// ── Event detection ──────────────────────────────────────────────────────────
+
+function detectEvents() {
+    if (!state) return;
+
+    // Detect new contracts
+    if (state.contracts) {
+        for (const [id, c] of Object.entries(state.contracts)) {
+            if (!prevContracts[id]) {
+                addEvent('contract', `Contract formed: ${c.resource_type} (${(c.party_ids||[]).join(' <> ')})`);
+            } else if (prevContracts[id].status !== c.status) {
+                addEvent('contract', `Contract ${c.status}: ${c.resource_type}`);
+            }
+        }
+        prevContracts = { ...state.contracts };
+    }
+
+    // Detect seam depletion
+    const coalRemaining = getEntityProp('seam-coal', 'remaining_tonnes');
+    const ironRemaining = getEntityProp('seam-iron', 'remaining_tonnes');
+    if (coalRemaining <= 0) addEvent('depletion', 'Coal seam depleted!');
+    if (ironRemaining <= 0) addEvent('depletion', 'Iron seam depleted!');
+}
+
+function addEvent(type, msg) {
+    const key = type + ':' + msg;
+    if (eventLog.length > 0 && eventLog[eventLog.length - 1].key === key) return; // dedup
+    eventLog.push({ type, msg, key, tick: state?.tick || 0 });
+    if (eventLog.length > 100) eventLog.shift();
+
+    const el = document.getElementById('events');
+    const entry = document.createElement('div');
+    entry.className = 'event-entry ' + type;
+    entry.textContent = `[${state?.tick || 0}] ${msg}`;
+    el.appendChild(entry);
+    el.scrollTop = el.scrollHeight;
+}
+
+// ── Render ───────────────────────────────────────────────────────────────────
+
+function worldToScreen(wx, wy) {
+    const cx = canvas.width / devicePixelRatio / 2;
+    const cy = canvas.height / devicePixelRatio / 2;
+    return {
+        x: (wx - cam.x) * cam.zoom + cx,
+        y: (wy - cam.y) * cam.zoom + cy
+    };
+}
+
+function drawEntity(id, ent) {
+    if (!ent.position) return;
+
+    const pos = worldToScreen(ent.position[0], ent.position[1]);
+    const schema = ent.schema_id;
+    const color = SCHEMA_COLORS[schema] || '#888';
+    const size = (SCHEMA_SIZES[schema] || 14) * cam.zoom;
+    const shape = SCHEMA_SHAPES[schema] || 'rect';
+    const selected = id === selectedEntityId;
+
+    ctx.save();
+
+    // Glow for selected
+    if (selected) {
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 15;
+    }
+
+    ctx.fillStyle = color;
+    ctx.strokeStyle = selected ? '#fff' : 'rgba(255,255,255,0.2)';
+    ctx.lineWidth = selected ? 2 : 1;
+
+    // Underground entities: draw darker
+    if (ent.position[1] < -20) {
+        ctx.globalAlpha = 0.7;
+    }
+
+    if (shape === 'circle') {
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, size / 2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+    } else if (shape === 'diamond') {
+        ctx.beginPath();
+        ctx.moveTo(pos.x, pos.y - size / 2);
+        ctx.lineTo(pos.x + size / 2, pos.y);
+        ctx.lineTo(pos.x, pos.y + size / 2);
+        ctx.lineTo(pos.x - size / 2, pos.y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+    } else if (shape === 'triangle') {
+        ctx.beginPath();
+        ctx.moveTo(pos.x, pos.y - size / 2);
+        ctx.lineTo(pos.x + size / 2, pos.y + size / 2);
+        ctx.lineTo(pos.x - size / 2, pos.y + size / 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+    } else {
+        ctx.fillRect(pos.x - size / 2, pos.y - size / 2, size, size);
+        ctx.strokeRect(pos.x - size / 2, pos.y - size / 2, size, size);
+    }
+
+    ctx.globalAlpha = 1.0;
+    ctx.shadowBlur = 0;
+
+    // Fill bar for capacity-based entities
+    let fillRatio = null;
+    const props = ent.properties || {};
+
+    if (schema === 'seam') {
+        const rem = propVal(props.remaining_tonnes);
+        const tot = propVal(props.total_tonnes);
+        if (tot > 0) fillRatio = rem / tot;
+    } else if (schema === 'stockpile') {
+        const cur = propVal(props.tonnes);
+        const max = propVal(props.max_tonnes);
+        if (max > 0) fillRatio = cur / max;
+    } else if (schema === 'truck') {
+        const cur = propVal(props.current_load);
+        const cap = propVal(props.capacity_tonnes);
+        if (cap > 0) fillRatio = cur / cap;
+    } else if (schema === 'excavator') {
+        const cur = propVal(props.current_load);
+        const cap = propVal(props.capacity);
+        if (cap > 0) fillRatio = cur / cap;
+    } else if (schema === 'conveyor_belt') {
+        const progress = propVal(props.transit_progress);
+        const load = propVal(props.current_load);
+        if (load > 0) fillRatio = progress;
+    } else if (schema === 'waste_dump') {
+        const cur = propVal(props.tonnes);
+        const max = propVal(props.max_tonnes);
+        if (max > 0) fillRatio = Math.min(cur / max, 1.0);
+    }
+
+    if (fillRatio !== null) {
+        const barW = size;
+        const barH = 4 * cam.zoom;
+        const barX = pos.x - size / 2;
+        const barY = pos.y + size / 2 + 3 * cam.zoom;
+        ctx.fillStyle = '#1a1a2e';
+        ctx.fillRect(barX, barY, barW, barH);
+        ctx.fillStyle = fillRatio > 0.8 ? '#f44336' : fillRatio > 0.5 ? '#ff9800' : '#66bb6a';
+        ctx.fillRect(barX, barY, barW * Math.min(fillRatio, 1.0), barH);
+    }
+
+    // Label
+    ctx.fillStyle = '#888';
+    ctx.font = `${Math.max(8, 9 * cam.zoom)}px Courier New`;
+    ctx.textAlign = 'center';
+    const label = id.replace('stockpile-', 'sp-').replace('excavator-', 'ex-')
+                    .replace('conveyor-', 'cv-').replace('crusher-', 'cr-')
+                    .replace('factory-', 'fac-').replace('industry-', 'ind-')
+                    .replace('waste-dump-', 'waste-').replace('truck-', 'trk-');
+    ctx.fillText(label, pos.x, pos.y - size / 2 - 4 * cam.zoom);
+
+    // Status text for trucks
+    if (schema === 'truck') {
+        const status = propStr(props.status);
+        if (status) {
+            ctx.fillStyle = '#4fc3f7';
+            ctx.font = `${Math.max(7, 8 * cam.zoom)}px Courier New`;
+            ctx.fillText(status, pos.x, pos.y + size / 2 + 12 * cam.zoom);
+        }
+    }
+
+    ctx.restore();
+}
+
+function propVal(v) {
+    if (v === undefined || v === null) return 0;
+    if (typeof v === 'number') return v;
+    if (typeof v === 'object' && v.value !== undefined) return v.value;
+    return 0;
+}
+
+function propStr(v) {
+    if (v === undefined || v === null) return '';
+    if (typeof v === 'string') return v;
+    if (typeof v === 'object' && v.value !== undefined) return String(v.value);
+    return String(v);
+}
+
+function drawRelation(rel, entities) {
+    const src = entities[rel.source_id];
+    const tgt = entities[rel.target_id];
+    if (!src || !tgt || !src.position || !tgt.position) return;
+
+    const p1 = worldToScreen(src.position[0], src.position[1]);
+    const p2 = worldToScreen(tgt.position[0], tgt.position[1]);
+
+    // Color by relation type
+    let color = 'rgba(60,60,80,0.4)';
+    let dash = [];
+    if (rel.type === 'feeds_into') { color = 'rgba(100,180,255,0.25)'; }
+    else if (rel.type === 'ore_output') { color = 'rgba(255,180,100,0.3)'; }
+    else if (rel.type === 'waste_output') { color = 'rgba(100,100,100,0.3)'; dash = [4, 4]; }
+    else if (rel.type === 'road_segment') { color = 'rgba(80,80,120,0.2)'; dash = [2, 6]; }
+    else if (rel.type === 'bound_by') return; // don't draw contract relations
+
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash(dash);
+    ctx.beginPath();
+    ctx.moveTo(p1.x, p1.y);
+    ctx.lineTo(p2.x, p2.y);
+    ctx.stroke();
+
+    // Arrow head
+    if (rel.type !== 'road_segment') {
+        const angle = Math.atan2(p2.y - p1.y, p2.x - p1.x);
+        const headLen = 6 * cam.zoom;
+        const mx = (p1.x + p2.x) / 2;
+        const my = (p1.y + p2.y) / 2;
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.moveTo(mx, my);
+        ctx.lineTo(mx - headLen * Math.cos(angle - 0.4), my - headLen * Math.sin(angle - 0.4));
+        ctx.moveTo(mx, my);
+        ctx.lineTo(mx - headLen * Math.cos(angle + 0.4), my - headLen * Math.sin(angle + 0.4));
+        ctx.stroke();
+    }
+
+    ctx.restore();
+}
+
+function drawDepthLabels() {
+    ctx.save();
+    ctx.fillStyle = '#333';
+    ctx.font = '10px Courier New';
+    ctx.textAlign = 'left';
+
+    const labels = [
+        { y: -60, text: '--- UNDERGROUND (-60m) ---' },
+        { y: -30, text: '--- CONVEYOR LEVEL (-30m) ---' },
+        { y: 0, text: '--- SURFACE (0m) ---' },
+        { y: 120, text: '--- INDUSTRY ZONE ---' },
+    ];
+
+    for (const l of labels) {
+        const p = worldToScreen(-300, l.y);
+        ctx.fillText(l.text, 10, p.y);
+        ctx.strokeStyle = 'rgba(40,40,60,0.3)';
+        ctx.setLineDash([2, 8]);
+        ctx.beginPath();
+        ctx.moveTo(0, p.y);
+        ctx.lineTo(canvas.width / devicePixelRatio, p.y);
+        ctx.stroke();
+    }
+
+    ctx.setLineDash([]);
+    ctx.restore();
+}
+
+function drawConveyorAnimation(entities, tick) {
+    for (const cid of ['conveyor-01', 'conveyor-02']) {
+        const conv = entities[cid];
+        if (!conv || !conv.position) continue;
+
+        const load = propVal(conv.properties?.current_load);
+        if (load <= 0) continue;
+
+        const progress = propVal(conv.properties?.transit_progress);
+
+        // Find the source and target by following relations
+        // Conveyor sits between excavator and crusher — show material dot moving along the belt
+        const pos = worldToScreen(conv.position[0], conv.position[1]);
+        const beltLen = 30 * cam.zoom;  // visual belt half-length
+
+        ctx.save();
+
+        // Belt track
+        ctx.strokeStyle = 'rgba(255,152,0,0.3)';
+        ctx.lineWidth = 3 * cam.zoom;
+        ctx.beginPath();
+        ctx.moveTo(pos.x - beltLen, pos.y);
+        ctx.lineTo(pos.x + beltLen, pos.y);
+        ctx.stroke();
+
+        // Material dot moving along belt at transit_progress
+        ctx.fillStyle = '#ff9800';
+        const dotX = pos.x - beltLen + (2 * beltLen) * progress;
+        ctx.beginPath();
+        ctx.arc(dotX, pos.y, 4 * cam.zoom, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Load label
+        ctx.fillStyle = '#ff9800';
+        ctx.font = `${Math.max(7, 8 * cam.zoom)}px Courier New`;
+        ctx.textAlign = 'center';
+        ctx.fillText(`${load.toFixed(0)}t`, dotX, pos.y - 6 * cam.zoom);
+
+        ctx.restore();
+    }
+}
+
+function render() {
+    ctx.save();
+    ctx.scale(devicePixelRatio, devicePixelRatio);
+    const w = canvas.width / devicePixelRatio;
+    const h = canvas.height / devicePixelRatio;
+
+    // Background
+    ctx.fillStyle = '#0a0a0f';
+    ctx.fillRect(0, 0, w, h);
+
+    // Underground tint
+    const surfaceY = worldToScreen(0, -20).y;
+    if (surfaceY < h) {
+        ctx.fillStyle = 'rgba(40,30,20,0.15)';
+        ctx.fillRect(0, surfaceY, w, h - surfaceY);
+    }
+
+    if (!state || !state.entities) {
+        ctx.fillStyle = '#555';
+        ctx.font = '14px Courier New';
+        ctx.textAlign = 'center';
+        ctx.fillText('Connecting to mining server...', w / 2, h / 2);
+        ctx.restore();
+        requestAnimationFrame(render);
+        return;
+    }
+
+    // Draw depth labels
+    drawDepthLabels();
+
+    // Draw relations first (behind entities)
+    if (state.relations) {
+        for (const rel of state.relations) {
+            drawRelation(rel, state.entities);
+        }
+    }
+
+    // Draw conveyor animation
+    drawConveyorAnimation(state.entities, state.tick || 0);
+
+    // Draw entities
+    for (const [id, ent] of Object.entries(state.entities)) {
+        drawEntity(id, ent);
+    }
+
+    // Title
+    ctx.fillStyle = '#333';
+    ctx.font = '10px Courier New';
+    ctx.textAlign = 'right';
+    ctx.fillText('Surds World Model \u2014 Mining Operation', w - 10, h - 10);
+
+    ctx.restore();
+    requestAnimationFrame(render);
+}
+
+// ── Start ────────────────────────────────────────────────────────────────────
+
+setInterval(fetchState, 500);
+fetchState();
+requestAnimationFrame(render);
+</script>
+</body>
+</html>
