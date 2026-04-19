@@ -1,0 +1,732 @@
+# ═══════════════════════════════════════════════════════════════════════════════
+# Surds BMS Ingress Configuration — IIT Kharagpur Campus
+# ═══════════════════════════════════════════════════════════════════════════════
+# This file defines how physical BMS protocols map into the WorldGraph.
+# Each protocol driver reads this config to know:
+#   - What devices to connect to
+#   - What points to read
+#   - How to map readings → entity properties
+#
+# The ingress manager pushes updates via the REST API:
+#   POST /entity/<id>/property  { "key": "...", "value": ... }
+# ═══════════════════════════════════════════════════════════════════════════════
+
+site:
+  id: "site-iitkgp"
+  name: "IIT Kharagpur"
+  surds_api: "http://localhost:9090"
+  poll_interval_s: 5
+  redis_url: "redis://localhost:6379"
+  network:
+    subnet: "192.168.1.0/24"
+    gateway: "192.168.1.1"
+    netmask: "255.255.255.0"
+    admin_ip: "192.168.1.100"
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# BACnet Devices — HVAC controllers (Siemens Apogee/PXC)
+# Protocol: BACnet/IP on UDP 47808
+# ═══════════════════════════════════════════════════════════════════════════════
+bacnet:
+  interface: "192.168.1.100/24"   # BACnet client bind address
+  devices:
+
+    # ── PAHU-1 (Pre-treated Air Handling Unit, Main Academic Block) ──
+    - device_id: 3001
+      ip: "192.168.1.50"
+      name: "PAHU-1 Academic Block"
+      entity_id: "ahu-pahu-1"
+      schema: "air_handler"
+      parent: "floor-1"
+      points:
+        # Supply fan
+        - object: { type: "binaryOutput", instance: 1 }
+          property: "presentValue"
+          map_to: { key: "status", transform: "bool_to_running" }
+        # Return fan
+        - object: { type: "binaryOutput", instance: 2 }
+          property: "presentValue"
+          map_to: { key: "return_fan_status", transform: "bool_to_running" }
+        # Supply air temperature
+        - object: { type: "analogInput", instance: 7 }
+          property: "presentValue"
+          map_to: { key: "supply_temp_c" }
+        # Mixed air temperature
+        - object: { type: "analogInput", instance: 8 }
+          property: "presentValue"
+          map_to: { key: "mixed_air_temp_c" }
+        # Return air temperature
+        - object: { type: "analogInput", instance: 9 }
+          property: "presentValue"
+          map_to: { key: "return_temp_c" }
+        # Supply air static pressure
+        - object: { type: "analogInput", instance: 10 }
+          property: "presentValue"
+          map_to: { key: "supply_static_pa" }
+        # Mixing damper position
+        - object: { type: "analogOutput", instance: 1 }
+          property: "presentValue"
+          map_to: { key: "mixing_damper_pct" }
+        # Cooling coil valve
+        - object: { type: "analogValue", instance: 1 }
+          property: "presentValue"
+          map_to: { key: "cooling_valve_pct" }
+        # Heating coil valve
+        - object: { type: "analogValue", instance: 2 }
+          property: "presentValue"
+          map_to: { key: "heating_valve_pct" }
+        # Filter differential pressure
+        - object: { type: "analogInput", instance: 11 }
+          property: "presentValue"
+          map_to: { key: "filter_dp_pa" }
+        # Smoke detector
+        - object: { type: "binaryInput", instance: 1 }
+          property: "presentValue"
+          map_to: { key: "smoke_alarm", transform: "bool_invert" }
+        # Low temp detection
+        - object: { type: "binaryInput", instance: 2 }
+          property: "presentValue"
+          map_to: { key: "low_temp_alarm" }
+        # Fan speed (VFD)
+        - object: { type: "analogOutput", instance: 2 }
+          property: "presentValue"
+          map_to: { key: "fan_speed_pct" }
+        # CFM output (calculated)
+        - object: { type: "analogValue", instance: 3 }
+          property: "presentValue"
+          map_to: { key: "cfm_output" }
+
+    # ── AHU-A01 (Standard Air Handler, Library) ──
+    - device_id: 3002
+      ip: "192.168.1.51"
+      name: "AHU-A01 Library"
+      entity_id: "ahu-a01"
+      schema: "air_handler"
+      parent: "floor-1"
+      points:
+        - object: { type: "binaryOutput", instance: 1 }
+          property: "presentValue"
+          map_to: { key: "status", transform: "bool_to_running" }
+        - object: { type: "analogInput", instance: 7 }
+          property: "presentValue"
+          map_to: { key: "supply_temp_c" }
+        - object: { type: "analogInput", instance: 9 }
+          property: "presentValue"
+          map_to: { key: "return_temp_c" }
+        - object: { type: "analogValue", instance: 1 }
+          property: "presentValue"
+          map_to: { key: "cooling_valve_pct" }
+        - object: { type: "analogOutput", instance: 2 }
+          property: "presentValue"
+          map_to: { key: "fan_speed_pct" }
+        - object: { type: "analogValue", instance: 3 }
+          property: "presentValue"
+          map_to: { key: "cfm_output" }
+
+    # ── Chiller-1 (York/Carrier centrifugal chiller) ──
+    - device_id: 4001
+      ip: "192.168.1.60"
+      name: "Chiller Plant CH-1"
+      entity_id: "chiller-plant-1"
+      schema: "chiller"
+      parent: "bldg-main"
+      points:
+        - object: { type: "analogInput", instance: 1 }
+          property: "presentValue"
+          map_to: { key: "supply_temp_c" }
+        - object: { type: "analogInput", instance: 2 }
+          property: "presentValue"
+          map_to: { key: "return_temp_c" }
+        - object: { type: "analogInput", instance: 3 }
+          property: "presentValue"
+          map_to: { key: "power_kw" }
+        - object: { type: "analogValue", instance: 1 }
+          property: "presentValue"
+          map_to: { key: "cop", transform: "clamp_0_10" }
+        - object: { type: "binaryOutput", instance: 1 }
+          property: "presentValue"
+          map_to: { key: "status", transform: "bool_to_running" }
+
+    # ── Room zone controllers (VAV boxes + sensors) ──
+    - device_id: 5001
+      ip: "192.168.1.70"
+      name: "Zone Controller Floor 1"
+      entity_id: null  # Multi-point: maps to multiple rooms
+      schema: null
+      multi_zone: true
+      zones:
+        - zone_prefix: "room-"
+          points_per_zone:
+            - object_offset: { type: "analogInput", base_instance: 100, step: 10 }
+              property: "presentValue"
+              map_to: { key: "current_temp_c" }
+            - object_offset: { type: "analogInput", base_instance: 101, step: 10 }
+              property: "presentValue"
+              map_to: { key: "current_humidity" }
+            - object_offset: { type: "analogInput", base_instance: 102, step: 10 }
+              property: "presentValue"
+              map_to: { key: "current_co2_ppm" }
+            - object_offset: { type: "analogOutput", base_instance: 100, step: 10 }
+              property: "presentValue"
+              map_to: { key: "damper_position_pct", target_schema: "damper" }
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Modbus TCP Devices — Electrical Power Meters
+# Protocol: Modbus TCP on port 502 (Siemens SENTRON PAC series)
+# ═══════════════════════════════════════════════════════════════════════════════
+modbus:
+  devices:
+
+    # ── Main Incomer Meter (PAC3200) ──
+    - host: "192.168.1.200"
+      port: 502
+      slave_id: 1
+      name: "Main Incomer"
+      entity_id: "meter-main-incomer"
+      schema: "power_meter"
+      parent: "bldg-main"
+      model: "PAC3200"
+      poll_interval_s: 2
+      registers:
+        # Voltage L1-N
+        - address: 0
+          count: 2
+          type: "float32"
+          map_to: { key: "voltage_l1_n", unit: "V" }
+        # Voltage L2-N
+        - address: 2
+          count: 2
+          type: "float32"
+          map_to: { key: "voltage_l2_n", unit: "V" }
+        # Voltage L3-N
+        - address: 4
+          count: 2
+          type: "float32"
+          map_to: { key: "voltage_l3_n", unit: "V" }
+        # Voltage L1-L2
+        - address: 6
+          count: 2
+          type: "float32"
+          map_to: { key: "voltage_l1_l2", unit: "V" }
+        # Current L1
+        - address: 12
+          count: 2
+          type: "float32"
+          map_to: { key: "current_l1", unit: "A" }
+        # Current L2
+        - address: 14
+          count: 2
+          type: "float32"
+          map_to: { key: "current_l2", unit: "A" }
+        # Current L3
+        - address: 16
+          count: 2
+          type: "float32"
+          map_to: { key: "current_l3", unit: "A" }
+        # Total Active Power
+        - address: 26
+          count: 2
+          type: "float32"
+          map_to: { key: "active_power_kw", unit: "kW" }
+        # Total Reactive Power
+        - address: 28
+          count: 2
+          type: "float32"
+          map_to: { key: "reactive_power_kvar", unit: "kVAR" }
+        # Total Apparent Power
+        - address: 30
+          count: 2
+          type: "float32"
+          map_to: { key: "apparent_power_kva", unit: "kVA" }
+        # Power Factor
+        - address: 32
+          count: 2
+          type: "float32"
+          map_to: { key: "power_factor" }
+        # Frequency
+        - address: 34
+          count: 2
+          type: "float32"
+          map_to: { key: "frequency_hz", unit: "Hz" }
+        # Total Active Energy Import
+        - address: 801
+          count: 4
+          type: "float64"
+          map_to: { key: "energy_import_kwh", unit: "kWh" }
+        # Total Active Energy Export
+        - address: 805
+          count: 4
+          type: "float64"
+          map_to: { key: "energy_export_kwh", unit: "kWh" }
+
+    # ── HVAC Panel Meter ──
+    - host: "192.168.1.201"
+      port: 502
+      slave_id: 1
+      name: "HVAC Panel"
+      entity_id: "meter-hvac-panel"
+      schema: "power_meter"
+      parent: "bldg-main"
+      model: "PAC3200"
+      poll_interval_s: 5
+      registers:
+        - address: 26
+          count: 2
+          type: "float32"
+          map_to: { key: "active_power_kw", unit: "kW" }
+        - address: 32
+          count: 2
+          type: "float32"
+          map_to: { key: "power_factor" }
+        - address: 801
+          count: 4
+          type: "float64"
+          map_to: { key: "energy_import_kwh", unit: "kWh" }
+
+    # ── Lighting Panel Meter ──
+    - host: "192.168.1.202"
+      port: 502
+      slave_id: 1
+      name: "Lighting Panel"
+      entity_id: "meter-lighting-panel"
+      schema: "power_meter"
+      parent: "bldg-main"
+      model: "7KM2200"
+      poll_interval_s: 10
+      registers:
+        - address: 26
+          count: 2
+          type: "float32"
+          map_to: { key: "active_power_kw", unit: "kW" }
+        - address: 801
+          count: 4
+          type: "float64"
+          map_to: { key: "energy_import_kwh", unit: "kWh" }
+
+    # ── Server Room UPS Meter ──
+    - host: "192.168.1.203"
+      port: 502
+      slave_id: 1
+      name: "Server Room UPS"
+      entity_id: "meter-ups-dc"
+      schema: "power_meter"
+      parent: "room-dc-main"
+      model: "PAC3200"
+      poll_interval_s: 2
+      registers:
+        - address: 0
+          count: 2
+          type: "float32"
+          map_to: { key: "voltage_l1_n", unit: "V" }
+        - address: 12
+          count: 2
+          type: "float32"
+          map_to: { key: "current_l1", unit: "A" }
+        - address: 26
+          count: 2
+          type: "float32"
+          map_to: { key: "active_power_kw", unit: "kW" }
+        - address: 32
+          count: 2
+          type: "float32"
+          map_to: { key: "power_factor" }
+        - address: 801
+          count: 4
+          type: "float64"
+          map_to: { key: "energy_import_kwh", unit: "kWh" }
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# IEC 61850 Devices — Electrical Substations / Switchgear
+# Protocol: MMS over TCP port 102
+# ═══════════════════════════════════════════════════════════════════════════════
+iec61850:
+  devices:
+
+    # ── Main HT Substation (11kV/440V) ──
+    - host: "192.168.1.250"
+      port: 102
+      name: "Main HT Substation"
+      entity_id: "substation-main"
+      schema: "substation"
+      parent: "bldg-main"
+      points:
+        # Total active power
+        - ref: "MEAS/MMXU1.TotW.mag.f"
+          fc: "MX"
+          map_to: { key: "active_power_kw", unit: "kW", transform: "w_to_kw" }
+        # Total reactive power
+        - ref: "MEAS/MMXU1.TotVAr.mag.f"
+          fc: "MX"
+          map_to: { key: "reactive_power_kvar", unit: "kVAR", transform: "var_to_kvar" }
+        # Voltage L1
+        - ref: "MEAS/MMXU1.PhV.phsA.cVal.mag.f"
+          fc: "MX"
+          map_to: { key: "voltage_l1", unit: "V" }
+        # Current L1
+        - ref: "MEAS/MMXU1.A.phsA.cVal.mag.f"
+          fc: "MX"
+          map_to: { key: "current_l1", unit: "A" }
+        # Frequency
+        - ref: "MEAS/MMXU1.Hz.mag.f"
+          fc: "MX"
+          map_to: { key: "frequency_hz", unit: "Hz" }
+        # Circuit breaker position
+        - ref: "CTRL/XCBR1.Pos.stVal"
+          fc: "ST"
+          map_to: { key: "breaker_status", transform: "int_to_breaker_state" }
+        # Trip indication
+        - ref: "PROT/PTRC1.Tr.general"
+          fc: "ST"
+          map_to: { key: "trip_active", transform: "bool" }
+        # Earth fault
+        - ref: "PROT/PTOC1.Op.general"
+          fc: "ST"
+          map_to: { key: "earth_fault", transform: "bool" }
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# M-Bus Devices — Utility Meters (Water, Gas, Heat)
+# Protocol: M-Bus (EN 13757) via serial/TCP gateway
+# ═══════════════════════════════════════════════════════════════════════════════
+mbus:
+  gateway:
+    host: "192.168.1.210"     # M-Bus to TCP gateway
+    port: 10001
+  devices:
+
+    # ── Water Meter (Main Building) ──
+    - address: 1
+      name: "Water Meter Main"
+      entity_id: "meter-water-main"
+      schema: "utility_meter"
+      parent: "bldg-main"
+      meter_type: "water"
+      fields:
+        - vif: "volume"
+          map_to: { key: "total_volume_m3", unit: "m³" }
+        - vif: "volume_flow"
+          map_to: { key: "flow_rate_lpm", unit: "L/min" }
+
+    # ── Gas Meter ──
+    - address: 2
+      name: "Gas Meter Main"
+      entity_id: "meter-gas-main"
+      schema: "utility_meter"
+      parent: "bldg-main"
+      meter_type: "gas"
+      fields:
+        - vif: "volume"
+          map_to: { key: "total_volume_m3", unit: "m³" }
+        - vif: "volume_flow"
+          map_to: { key: "flow_rate_m3h", unit: "m³/h" }
+
+    # ── Heat Meter (Chiller loop) ──
+    - address: 3
+      name: "Heat Meter Chiller"
+      entity_id: "meter-heat-chiller"
+      schema: "utility_meter"
+      parent: "bldg-main"
+      meter_type: "heat"
+      fields:
+        - vif: "energy"
+          map_to: { key: "total_energy_kwh", unit: "kWh" }
+        - vif: "power"
+          map_to: { key: "thermal_power_kw", unit: "kW" }
+        - vif: "flow_temperature"
+          map_to: { key: "flow_temp_c", unit: "°C" }
+        - vif: "return_temperature"
+          map_to: { key: "return_temp_c", unit: "°C" }
+        - vif: "volume_flow"
+          map_to: { key: "flow_rate_lpm", unit: "L/min" }
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# OPC-UA Devices — Chiller Plant Controllers, SCADA Systems
+# Protocol: OPC-UA (TCP 4840)
+# ═══════════════════════════════════════════════════════════════════════════════
+opcua:
+  servers:
+
+    # ── Chiller Plant Controller (York/Carrier OPC-UA server) ──
+    - url: "opc.tcp://192.168.1.120:4840"
+      name: "Chiller Plant OPC"
+      entity_id: "chiller-plant-1"
+      schema: "chiller"
+      parent: "bldg-main"
+      security_mode: "None"
+      poll_interval_s: 5
+      nodes:
+        - node_id: "ns=2;s=ChillerPlant.CH1.SupplyTemp"
+          map_to: { key: "supply_temp_c", unit: "°C" }
+        - node_id: "ns=2;s=ChillerPlant.CH1.ReturnTemp"
+          map_to: { key: "return_temp_c", unit: "°C" }
+        - node_id: "ns=2;s=ChillerPlant.CH1.CondenserTemp"
+          map_to: { key: "condenser_temp_c", unit: "°C" }
+        - node_id: "ns=2;s=ChillerPlant.CH1.Power"
+          map_to: { key: "power_kw", unit: "kW" }
+        - node_id: "ns=2;s=ChillerPlant.CH1.COP"
+          map_to: { key: "cop" }
+        - node_id: "ns=2;s=ChillerPlant.CH1.LoadPct"
+          map_to: { key: "load_pct", unit: "%" }
+        - node_id: "ns=2;s=ChillerPlant.CH1.Status"
+          type: "string"
+          map_to: { key: "status" }
+        - node_id: "ns=2;s=ChillerPlant.CH1.FlowRate"
+          map_to: { key: "chw_flow_lps", unit: "L/s" }
+        - node_id: "ns=2;s=ChillerPlant.CH1.Setpoint"
+          map_to: { key: "setpoint_c", unit: "°C" }
+        - node_id: "ns=2;s=ChillerPlant.CH1.RunHours"
+          type: "float"
+          map_to: { key: "run_hours", unit: "hrs" }
+        # Primary pump
+        - node_id: "ns=2;s=ChillerPlant.PrimaryPump1.Speed"
+          entity_id: "pump-chwp-1"
+          map_to: { key: "speed_pct", unit: "%" }
+        - node_id: "ns=2;s=ChillerPlant.PrimaryPump1.Power"
+          entity_id: "pump-chwp-1"
+          map_to: { key: "power_kw", unit: "kW" }
+        # Cooling tower
+        - node_id: "ns=2;s=ChillerPlant.CoolingTower1.FanSpeed"
+          entity_id: "ct-1"
+          map_to: { key: "fan_speed_pct", unit: "%" }
+        - node_id: "ns=2;s=ChillerPlant.CoolingTower1.BasinTemp"
+          entity_id: "ct-1"
+          map_to: { key: "basin_temp_c", unit: "°C" }
+
+    # ── Building Automation Server (Schneider EcoStruxure / Honeywell) ──
+    - url: "opc.tcp://192.168.1.121:4840"
+      name: "BAS Central"
+      entity_id: "bas-central"
+      schema: "bas_server"
+      parent: "bldg-main"
+      security_mode: "Sign"
+      username: "surds_reader"
+      password: ""
+      poll_interval_s: 10
+      nodes:
+        # Aggregate building data
+        - node_id: "ns=3;s=Building.TotalCoolingLoad"
+          map_to: { key: "cooling_load_kw", unit: "kW" }
+        - node_id: "ns=3;s=Building.TotalHeatingLoad"
+          map_to: { key: "heating_load_kw", unit: "kW" }
+        - node_id: "ns=3;s=Building.OutdoorTemp"
+          map_to: { key: "outdoor_temp_c", unit: "°C" }
+        - node_id: "ns=3;s=Building.OutdoorHumidity"
+          map_to: { key: "outdoor_humidity", unit: "%" }
+        - node_id: "ns=3;s=Building.OccupancyCount"
+          type: "int"
+          map_to: { key: "occupancy_count" }
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# SNMP Devices — UPS, PDUs, Environmental Sensors, Network Gear
+# Protocol: SNMP v2c/v3 (UDP 161)
+# ═══════════════════════════════════════════════════════════════════════════════
+snmp:
+  devices:
+
+    # ── Server Room UPS (APC Smart-UPS) ──
+    - host: "192.168.1.230"
+      port: 161
+      name: "UPS-1 Server Room"
+      entity_id: "ups-dc-1"
+      schema: "ups"
+      parent: "room-dc-main"
+      version: "2c"
+      community: "public"
+      poll_interval_s: 10
+      oids:
+        # Battery capacity remaining (%)
+        - oid: "1.3.6.1.2.1.33.1.2.4.0"
+          map_to: { key: "battery_pct", unit: "%" }
+        # Estimated runtime remaining (minutes)
+        - oid: "1.3.6.1.2.1.33.1.2.3.0"
+          map_to: { key: "battery_runtime_min", unit: "min" }
+        # Battery voltage
+        - oid: "1.3.6.1.2.1.33.1.2.5.0"
+          scale: 0.1
+          map_to: { key: "battery_voltage", unit: "V" }
+        # Battery temperature
+        - oid: "1.3.6.1.2.1.33.1.2.7.0"
+          map_to: { key: "battery_temp_c", unit: "°C" }
+        # Input voltage L1
+        - oid: "1.3.6.1.2.1.33.1.3.3.1.3.1"
+          map_to: { key: "input_voltage", unit: "V" }
+        # Output voltage
+        - oid: "1.3.6.1.2.1.33.1.4.4.1.2.1"
+          map_to: { key: "output_voltage", unit: "V" }
+        # Output load (%)
+        - oid: "1.3.6.1.2.1.33.1.4.4.1.5.1"
+          map_to: { key: "output_load_pct", unit: "%" }
+        # Output power (W)
+        - oid: "1.3.6.1.2.1.33.1.4.4.1.4.1"
+          map_to: { key: "output_power_w", unit: "W" }
+        # Output current (0.1A)
+        - oid: "1.3.6.1.2.1.33.1.4.4.1.3.1"
+          scale: 0.1
+          map_to: { key: "output_current_a", unit: "A" }
+
+    # ── PDU (Raritan Dominion PX) ──
+    - host: "192.168.1.231"
+      port: 161
+      name: "PDU-A1 Rack Row A"
+      entity_id: "pdu-a1"
+      schema: "pdu"
+      parent: "room-dc-main"
+      version: "2c"
+      community: "public"
+      poll_interval_s: 15
+      oids:
+        # Total active power (W)
+        - oid: "1.3.6.1.4.1.13742.6.5.2.3.1.4.1.1.1"
+          scale: 0.001
+          map_to: { key: "total_power_kw", unit: "kW" }
+        # Total current (mA)
+        - oid: "1.3.6.1.4.1.13742.6.5.2.3.1.4.1.1.4"
+          scale: 0.001
+          map_to: { key: "total_current_a", unit: "A" }
+        # Total energy (Wh)
+        - oid: "1.3.6.1.4.1.13742.6.5.2.3.1.4.1.1.5"
+          scale: 0.001
+          map_to: { key: "total_energy_kwh", unit: "kWh" }
+
+    # ── Environmental Sensor (APC NetBotz / AKCP) ──
+    - host: "192.168.1.232"
+      port: 161
+      name: "EnvSensor DC-1"
+      entity_id: "env-dc-1"
+      schema: "env_sensor"
+      parent: "room-dc-main"
+      version: "2c"
+      community: "public"
+      poll_interval_s: 30
+      oids:
+        # Temperature probe 1
+        - oid: "1.3.6.1.4.1.3854.1.2.2.1.16.1.3.0"
+          scale: 0.1
+          map_to: { key: "temp_probe1_c", unit: "°C" }
+        # Temperature probe 2 (hot aisle)
+        - oid: "1.3.6.1.4.1.3854.1.2.2.1.16.1.3.1"
+          scale: 0.1
+          map_to: { key: "temp_probe2_c", unit: "°C" }
+        # Humidity sensor
+        - oid: "1.3.6.1.4.1.3854.1.2.2.1.17.1.3.0"
+          map_to: { key: "humidity_pct", unit: "%" }
+        # Water/leak sensor (0=dry, 1=wet)
+        - oid: "1.3.6.1.4.1.3854.1.2.2.1.18.1.3.0"
+          map_to: { key: "leak_detected", transform: "bool" }
+
+    # ── Network Switch (Cisco/Aruba — PoE monitoring) ──
+    - host: "192.168.1.1"
+      port: 161
+      name: "Core Switch"
+      entity_id: "switch-core-1"
+      schema: "network_switch"
+      parent: "room-dc-main"
+      version: "2c"
+      community: "public"
+      poll_interval_s: 60
+      oids:
+        # PoE total power allocated (mW)
+        - oid: "1.3.6.1.2.1.105.1.3.1.1.4.1"
+          scale: 0.001
+          map_to: { key: "poe_power_w", unit: "W" }
+        # System uptime (timeticks)
+        - oid: "1.3.6.1.2.1.1.3.0"
+          type: "timeticks"
+          scale: 0.01
+          map_to: { key: "uptime_s", unit: "s" }
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# SORIS — Solar Radiation & Weather Monitoring Stations
+# Protocol: HTTP/REST (campus weather station API)
+# ═══════════════════════════════════════════════════════════════════════════════
+soris:
+  poll_interval_s: 30   # Weather data doesn't change rapidly
+  stations:
+
+    # ── Campus Solar Radiation Station (rooftop pyranometer array) ──
+    - url: "http://192.168.1.240:8080"
+      name: "SORIS Main Campus"
+      entity_id: "soris-campus-1"
+      schema: "weather_station"
+      parent: "bldg-main"
+      station_id: "KGP-MAIN"
+      endpoint_path: "/api/latest"
+      data_format: "json"
+      poll_interval_s: 30
+      fields:
+        # Solar irradiance
+        - field: "ghi"
+          map_to: { key: "ghi_wm2", unit: "W/m²" }
+        - field: "dni"
+          map_to: { key: "dni_wm2", unit: "W/m²" }
+        - field: "dhi"
+          map_to: { key: "dhi_wm2", unit: "W/m²" }
+        # Weather data
+        - field: "ambient_temp"
+          map_to: { key: "ambient_temp_c", unit: "°C" }
+        - field: "humidity"
+          map_to: { key: "humidity_pct", unit: "%" }
+        - field: "wind_speed"
+          map_to: { key: "wind_speed_ms", unit: "m/s" }
+        - field: "wind_direction"
+          map_to: { key: "wind_dir_deg", unit: "°" }
+        - field: "barometric_pressure"
+          map_to: { key: "pressure_hpa", unit: "hPa" }
+        - field: "uv_index"
+          map_to: { key: "uv_index" }
+        - field: "rainfall"
+          map_to: { key: "rain_mm", unit: "mm" }
+        # Solar energy cumulative
+        - field: "daily_insolation"
+          map_to: { key: "daily_insolation_kwh", unit: "kWh/m²" }
+
+    # ── PV Array Monitoring (rooftop solar panels) ──
+    - url: "http://192.168.1.241:8080"
+      name: "PV Array Monitor"
+      entity_id: "pv-array-1"
+      schema: "pv_array"
+      parent: "bldg-main"
+      endpoint_path: "/api/latest"
+      data_format: "json"
+      poll_interval_s: 15
+      fields:
+        - field: "dc_power"
+          map_to: { key: "pv_power_kw", unit: "kW" }
+        - field: "dc_voltage"
+          map_to: { key: "pv_voltage", unit: "V" }
+        - field: "dc_current"
+          map_to: { key: "pv_current", unit: "A" }
+        - field: "cell_temperature"
+          map_to: { key: "cell_temp_c", unit: "°C" }
+        - field: "daily_energy"
+          map_to: { key: "pv_energy_today_kwh", unit: "kWh" }
+        - field: "total_energy"
+          map_to: { key: "pv_energy_total_kwh", unit: "kWh" }
+        - field: "efficiency"
+          map_to: { key: "pv_efficiency_pct", unit: "%" }
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Value Transforms
+# ═══════════════════════════════════════════════════════════════════════════════
+transforms:
+  bool_to_running:
+    type: "map"
+    values: { 0: "stopped", 1: "running" }
+  bool_invert:
+    type: "map"
+    values: { 0: true, 1: false }
+  bool:
+    type: "map"
+    values: { 0: false, 1: true }
+  w_to_kw:
+    type: "scale"
+    factor: 0.001
+  var_to_kvar:
+    type: "scale"
+    factor: 0.001
+  clamp_0_10:
+    type: "clamp"
+    min: 0
+    max: 10
+  int_to_breaker_state:
+    type: "map"
+    values: { 0: "intermediate", 1: "open", 2: "closed", 3: "invalid" }

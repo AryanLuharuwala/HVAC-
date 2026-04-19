@@ -1,0 +1,1576 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Surds HVAC Digital Twin</title>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+:root, [data-theme="dark"] {
+  --bg: #0b0f19; --bg-card: #111827; --bg-card2: #1a2235; --bg-input: #1e293b;
+  --fg: #e2e8f0; --fg2: #94a3b8; --fg3: #64748b;
+  --accent: #22d3a7; --accent2: #06b6d4; --accent-glow: rgba(34,211,167,0.15);
+  --blue: #3b82f6; --red: #ef4444; --orange: #f59e0b; --purple: #a78bfa;
+  --green: #22c55e; --cyan: #06b6d4;
+  --border: #1e293b; --border2: #334155;
+  --radius: 12px; --radius-sm: 8px;
+  --shadow: 0 1px 3px rgba(0,0,0,.3);
+  --canvas-bg: #080c14;
+  --heatmap-label: rgba(255,255,255,.7);
+  --heatmap-temp: rgba(255,255,255,.5);
+  --overlay-bg: rgba(17,24,39,.9);
+}
+[data-theme="light"] {
+  --bg: #f1f5f9; --bg-card: #ffffff; --bg-card2: #f8fafc; --bg-input: #e2e8f0;
+  --fg: #1e293b; --fg2: #475569; --fg3: #94a3b8;
+  --accent: #0d9488; --accent2: #0891b2; --accent-glow: rgba(13,148,136,0.12);
+  --blue: #2563eb; --red: #dc2626; --orange: #d97706; --purple: #7c3aed;
+  --green: #16a34a; --cyan: #0891b2;
+  --border: #e2e8f0; --border2: #cbd5e1;
+  --shadow: 0 1px 3px rgba(0,0,0,.08);
+  --canvas-bg: #e8ecf2;
+  --heatmap-label: rgba(0,0,0,.65);
+  --heatmap-temp: rgba(0,0,0,.45);
+  --overlay-bg: rgba(255,255,255,.92);
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family:'Inter',-apple-system,sans-serif; background:var(--bg); color:var(--fg); overflow-x:hidden; height:100vh; display:flex; }
+::-webkit-scrollbar{width:6px} ::-webkit-scrollbar-track{background:transparent} ::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px}
+button{cursor:pointer;border:none;background:var(--bg-input);color:var(--fg);border-radius:var(--radius-sm);padding:8px 16px;font-size:13px;font-family:inherit;transition:all .2s}
+button:hover{background:var(--accent);color:#000}
+select,input[type="text"],input[type="number"]{background:var(--bg-input);color:var(--fg);border:1px solid var(--border2);border-radius:var(--radius-sm);padding:8px 12px;font-size:13px;font-family:inherit}
+select:focus,input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-glow)}
+
+/* ── Sidebar ── */
+#sidebar{width:220px;background:var(--bg-card);border-right:1px solid var(--border);display:flex;flex-direction:column;flex-shrink:0}
+#sidebar .brand{padding:20px 20px 24px;display:flex;align-items:center;gap:12px}
+.brand-icon{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,var(--accent),var(--accent2));display:flex;align-items:center;justify-content:center;font-size:18px}
+.brand-name{font-size:15px;font-weight:700} .brand-sub{font-size:11px;color:var(--fg3)}
+#sidebar nav{flex:1;padding:0 12px}
+.nav-item{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:var(--radius-sm);color:var(--fg2);font-size:13px;cursor:pointer;margin-bottom:2px;transition:all .15s;text-decoration:none}
+.nav-item:hover{background:var(--bg-card2);color:var(--fg)}
+.nav-item.active{background:linear-gradient(90deg,var(--accent-glow),transparent);color:var(--accent);font-weight:600}
+.nav-item .icon{width:20px;text-align:center;font-size:15px}
+.nav-label{font-size:10px;text-transform:uppercase;letter-spacing:1px;color:var(--fg3);padding:16px 12px 6px}
+.user-block{padding:16px;border-top:1px solid var(--border);display:flex;align-items:center;gap:10px;position:relative}
+.user-avatar{width:32px;height:32px;border-radius:50%;background:var(--purple);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;color:#fff;flex-shrink:0}
+.user-info{flex:1;min-width:0}
+.user-name{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.user-role{font-size:11px;color:var(--fg3)}
+
+/* ── Content ── */
+#content{flex:1;display:flex;flex-direction:column;overflow:hidden}
+#header{padding:20px 28px 0;display:flex;align-items:flex-start;justify-content:space-between}
+#header h1{font-size:22px;font-weight:700} .subtitle{font-size:13px;color:var(--fg2);margin-top:2px}
+.actions{display:flex;gap:10px;align-items:center}
+#header select{min-width:140px}
+
+/* Status bar */
+#status-bar{display:flex;align-items:center;gap:20px;padding:12px 28px;font-size:12px;color:var(--fg2)}
+#status-bar .dot{width:8px;height:8px;border-radius:50%;background:var(--green);display:inline-block;margin-right:4px}
+.status-item{display:flex;align-items:center;gap:6px}
+.alert-badge{background:rgba(239,68,68,.15);color:var(--red);padding:4px 12px;border-radius:12px;font-weight:600;margin-left:auto;cursor:pointer}
+
+/* Pages */
+.page{display:none;flex:1;overflow-y:auto;padding:16px 28px 28px}
+.page.active{display:block}
+
+/* ── Cards ── */
+.metric-row{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:20px}
+.metric-card{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:20px;position:relative;overflow:hidden}
+.metric-card .label{font-size:12px;color:var(--fg2);margin-bottom:4px}
+.metric-card .value{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
+.metric-card .sub{font-size:11px;margin-top:4px}
+.metric-card .sub.good{color:var(--green)} .metric-card .sub.warn{color:var(--orange)} .metric-card .sub.info{color:var(--accent2)}
+.card-icon{position:absolute;top:16px;right:16px;width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:18px}
+.card-icon.temp{background:rgba(249,115,22,.15);color:#f97316}
+.card-icon.humid{background:rgba(6,182,212,.15);color:var(--cyan)}
+.card-icon.co2{background:rgba(34,211,167,.15);color:var(--accent)}
+.card-icon.energy{background:rgba(167,139,250,.15);color:var(--purple)}
+.card-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-bottom:20px}
+.card-grid-2{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px}
+.card{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:20px}
+.card-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
+.card-title{font-size:14px;font-weight:600}
+.card-badge{font-size:11px;padding:3px 10px;border-radius:10px;background:var(--bg-input);color:var(--fg2)}
+.card-badge.live{background:rgba(34,211,167,.15);color:var(--accent)}
+.card-badge.count{background:rgba(239,68,68,.15);color:var(--red);font-weight:600}
+
+/* Heatmap */
+#heatmap-container{position:relative;min-height:240px}
+#heatmap-svg{width:100%;height:240px}
+.heatmap-cell{rx:4;ry:4;cursor:pointer;stroke:rgba(255,255,255,.05);stroke-width:1;transition:all .15s}
+.heatmap-cell:hover{stroke:var(--accent);stroke-width:2;filter:brightness(1.2)}
+.heatmap-cell.selected{stroke:var(--accent);stroke-width:2.5;stroke-dasharray:4 2}
+.heatmap-label{font-size:9px;fill:var(--heatmap-label);pointer-events:none;font-family:'Inter',sans-serif;font-weight:500}
+.heatmap-temp{font-size:8px;fill:var(--heatmap-temp);pointer-events:none;font-family:'Inter',sans-serif}
+.heatmap-legend{display:flex;align-items:center;gap:8px;margin-top:12px;justify-content:center}
+.legend-item{display:flex;align-items:center;gap:4px;font-size:11px;color:var(--fg2)}
+.legend-swatch{width:12px;height:12px;border-radius:3px}
+
+/* Occupancy & controls */
+.occ-big{font-size:48px;font-weight:700}
+.control-item{display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--border)}
+.control-item:last-child{border-bottom:none}
+.control-left{display:flex;align-items:center;gap:12px}
+.ctrl-icon{width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:16px}
+.ctrl-icon.cool{background:rgba(59,130,246,.15);color:var(--blue)}
+.ctrl-icon.heat{background:rgba(239,68,68,.15);color:var(--red)}
+.ctrl-icon.vent{background:rgba(6,182,212,.15);color:var(--cyan)}
+.control-label{font-size:13px;font-weight:500} .control-sub{font-size:11px;color:var(--fg3)}
+.toggle{position:relative;width:44px;height:24px;cursor:pointer}
+.toggle input{display:none}
+.toggle .slider{position:absolute;inset:0;background:var(--bg-input);border-radius:12px;transition:.2s;border:1px solid var(--border2)}
+.toggle .slider::before{content:'';position:absolute;width:18px;height:18px;border-radius:50%;background:var(--fg2);left:2px;top:2px;transition:.2s}
+.toggle input:checked+.slider{background:var(--accent);border-color:var(--accent)}
+.toggle input:checked+.slider::before{transform:translateX(20px);background:#fff}
+.target-temp{display:flex;align-items:center;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)}
+.target-temp label{font-size:12px;color:var(--fg2)}
+.target-temp .val{font-size:15px;font-weight:700;color:var(--accent);min-width:50px;text-align:right}
+
+/* Zone */
+.zone-item{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--border);cursor:pointer}
+.zone-item:last-child{border-bottom:none}
+.zone-item:hover{background:var(--bg-card2);margin:0 -20px;padding-left:20px;padding-right:20px;border-radius:var(--radius-sm)}
+.zone-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}
+.zone-name{flex:1;font-size:13px}
+.zone-meta{font-size:12px;color:var(--fg2);font-variant-numeric:tabular-nums}
+
+/* Alerts */
+.alert-card{display:flex;align-items:flex-start;gap:12px;padding:14px;border-radius:var(--radius-sm);margin-bottom:8px}
+.alert-card.critical{background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.2)}
+.alert-card.warning{background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.2)}
+.alert-card.info{background:rgba(59,130,246,.08);border:1px solid rgba(59,130,246,.2)}
+.alert-icon-b{width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:14px}
+.alert-card.critical .alert-icon-b{background:rgba(239,68,68,.2);color:var(--red)}
+.alert-card.warning .alert-icon-b{background:rgba(245,158,11,.2);color:var(--orange)}
+.alert-card.info .alert-icon-b{background:rgba(59,130,246,.2);color:var(--blue)}
+.alert-title{font-size:13px;font-weight:600}
+.alert-desc{font-size:11px;color:var(--fg2);margin-top:2px}
+
+/* Room detail slide-over */
+#room-detail{position:fixed;top:0;right:-420px;width:420px;height:100vh;background:var(--bg-card);border-left:1px solid var(--border);box-shadow:-8px 0 32px var(--shadow);z-index:100;transition:right .3s ease;overflow-y:auto}
+#room-detail.open{right:0}
+.detail-close{position:absolute;top:16px;right:16px;background:var(--bg-input);border:none;width:32px;height:32px;border-radius:50%;color:var(--fg2);font-size:18px;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.detail-close:hover{background:var(--red);color:#fff}
+.detail-head{padding:24px 24px 16px;border-bottom:1px solid var(--border)}
+.detail-head h2{font-size:20px;font-weight:700;margin-bottom:4px}
+.detail-head .sub{font-size:12px;color:var(--fg2)}
+.detail-body{padding:20px 24px}
+.detail-gauges{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:20px}
+.detail-gauge{background:var(--bg-card2);border-radius:var(--radius-sm);padding:14px;text-align:center}
+.detail-gauge .dg-val{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}
+.detail-gauge .dg-label{font-size:10px;color:var(--fg3);text-transform:uppercase;letter-spacing:.5px;margin-top:2px}
+.dg-cold .dg-val{color:var(--blue)} .dg-cool .dg-val{color:var(--accent)} .dg-warm .dg-val{color:var(--orange)} .dg-hot .dg-val{color:var(--red)}
+.comfort-bar{width:100%;height:8px;background:var(--bg-input);border-radius:4px;margin-top:8px;overflow:hidden}
+.comfort-fill{height:100%;border-radius:4px;transition:width .3s}
+.detail-section{margin-bottom:20px}
+.detail-section h3{font-size:12px;color:var(--fg3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px}
+.sensor-row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);font-size:12px}
+.sensor-row:last-child{border-bottom:none}
+.sensor-type{color:var(--fg2);display:flex;align-items:center;gap:6px}
+.sensor-type .sdot{width:6px;height:6px;border-radius:50%}
+.sensor-reading{font-weight:600;font-variant-numeric:tabular-nums}
+.sensor-reading.alert{color:var(--red)}
+
+/* ════════════════════════════════════════════════════════════════
+   EDITOR PAGE
+   ════════════════════════════════════════════════════════════════ */
+#editor-page{display:flex;flex-direction:column;height:100%;padding:0!important}
+#editor-page.active{display:flex}
+
+/* Toolbar */
+#editor-toolbar{display:flex;align-items:center;gap:8px;padding:10px 16px;background:var(--bg-card);border-bottom:1px solid var(--border);flex-shrink:0;flex-wrap:wrap}
+.tool-group{display:flex;gap:2px;background:var(--bg);border-radius:var(--radius-sm);padding:2px}
+.tool-btn{padding:8px 12px;border-radius:6px;font-size:12px;display:flex;align-items:center;gap:6px;background:none;color:var(--fg2);border:none;white-space:nowrap}
+.tool-btn:hover{background:var(--bg-card2);color:var(--fg)}
+.tool-btn.active{background:var(--accent);color:#000}
+.tool-btn .ticon{font-size:14px}
+.toolbar-sep{width:1px;height:28px;background:var(--border);margin:0 4px}
+.toolbar-label{font-size:11px;color:var(--fg3);margin-right:4px}
+#editor-toolbar select{font-size:12px;padding:6px 8px}
+#editor-toolbar input[type="text"]{font-size:12px;padding:6px 8px;width:120px}
+#editor-toolbar input[type="file"]{display:none}
+.toolbar-info{font-size:11px;color:var(--fg3);margin-left:auto;font-variant-numeric:tabular-nums}
+
+/* Canvas area */
+#editor-area{flex:1;display:flex;overflow:hidden}
+#editor-canvas-wrap{flex:1;position:relative;overflow:hidden;background:var(--bg)}
+#editor-canvas{display:block;width:100%;height:100%;cursor:crosshair}
+
+/* Properties panel */
+#editor-props{width:320px;background:var(--bg-card);border-left:1px solid var(--border);overflow-y:auto;padding:16px;flex-shrink:0}
+.prop-header{font-size:14px;font-weight:600;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid var(--border)}
+.prop-group{margin-bottom:16px}
+.prop-group h4{font-size:11px;color:var(--fg3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px}
+.prop-row{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.prop-row label{font-size:12px;color:var(--fg2);min-width:70px}
+.prop-row input,.prop-row select{flex:1;font-size:12px;padding:6px 8px}
+.prop-row .coord{width:60px;text-align:center}
+.prop-actions{display:flex;gap:8px;margin-top:12px}
+.btn-sm{padding:6px 14px;font-size:12px;border-radius:6px}
+.btn-accent{background:var(--accent);color:#000} .btn-accent:hover{background:#1cb896}
+.btn-red{background:rgba(239,68,68,.15);color:var(--red)} .btn-red:hover{background:var(--red);color:#fff}
+.btn-blue{background:rgba(59,130,246,.15);color:var(--blue)} .btn-blue:hover{background:var(--blue);color:#fff}
+
+/* Entity list in props */
+.ent-list-item{display:flex;align-items:center;gap:8px;padding:8px;border-radius:6px;cursor:pointer;font-size:12px;margin-bottom:2px}
+.ent-list-item:hover{background:var(--bg-card2)}
+.ent-list-item.sel{background:var(--accent-glow);border:1px solid rgba(34,211,167,.3)}
+.ent-list-item .ent-icon{width:24px;height:24px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:12px;flex-shrink:0}
+.ent-list-item .ent-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ent-list-item .ent-type{color:var(--fg3);font-size:10px}
+
+/* Transform info overlay */
+#transform-overlay{position:absolute;bottom:12px;left:12px;background:var(--overlay-bg);border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 14px;font-size:11px;color:var(--fg2);pointer-events:none;font-variant-numeric:tabular-nums;z-index:10}
+
+/* 3D */
+#three-container{display:none;flex:1;min-height:300px;border-radius:var(--radius);overflow:hidden;margin-bottom:20px;border:1px solid var(--border)}
+
+.view-tabs{display:flex;gap:4px;background:var(--bg-input);border-radius:var(--radius-sm);padding:3px}
+.view-tab{padding:6px 14px;border-radius:6px;font-size:12px;font-weight:500;color:var(--fg2);cursor:pointer;transition:all .15s;border:none;background:none}
+.view-tab.active{background:var(--accent);color:#000}
+
+/* Theme toggle */
+.theme-btn{width:36px;height:36px;border-radius:50%;background:var(--bg-input);border:1px solid var(--border2);display:flex;align-items:center;justify-content:center;font-size:18px;cursor:pointer;transition:all .2s;padding:0;color:var(--fg2)}
+.theme-btn:hover{background:var(--accent);color:#000;border-color:var(--accent)}
+[data-theme="light"] .theme-icon-sun{display:none}
+[data-theme="light"] .theme-icon-moon{display:inline}
+[data-theme="dark"] .theme-icon-sun{display:inline}
+[data-theme="dark"] .theme-icon-moon{display:none}
+:root .theme-icon-sun{display:inline}
+:root .theme-icon-moon{display:none}
+
+/* Light theme adjustments */
+[data-theme="light"] .heatmap-cell{stroke:rgba(0,0,0,.06)}
+[data-theme="light"] .metric-card{box-shadow:var(--shadow)}
+[data-theme="light"] .card{box-shadow:var(--shadow)}
+[data-theme="light"] button:hover{color:#fff}
+[data-theme="light"] .ctrl-tab.active{color:#fff}
+[data-theme="light"] .view-tab.active{color:#fff}
+[data-theme="light"] .tool-btn.active{color:#fff}
+[data-theme="light"] .trail-btn.active{color:#fff}
+[data-theme="light"] .user-avatar{color:#fff}
+
+.form-label{display:block;font-size:11px;font-weight:600;color:var(--fg2);margin-bottom:4px;text-transform:uppercase;letter-spacing:.5px}
+
+/* ── Create Modal ── */
+.create-modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:100;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(2px)}
+.create-modal{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;width:90%;max-width:720px;max-height:85vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.create-modal .modal-header{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid var(--border)}
+.create-modal .modal-header h3{margin:0;font-size:1.1rem;color:var(--fg)}
+.create-modal .modal-close{background:none;border:none;color:var(--fg3);font-size:1.4rem;cursor:pointer;padding:4px 8px}
+.create-modal .modal-close:hover{color:var(--fg)}
+.create-modal .modal-body{padding:20px}
+.create-modal .form-group{margin-bottom:14px}
+.create-modal .form-group label{display:block;font-size:.82rem;font-weight:600;color:var(--fg);margin-bottom:4px}
+.create-modal .form-group label .hint{font-weight:400;color:var(--fg3);font-size:.75rem}
+.create-modal input,.create-modal select,.create-modal textarea{width:100%;padding:8px 12px;background:var(--bg-input);border:1px solid var(--border);border-radius:6px;color:var(--fg);font-size:.85rem;font-family:inherit;box-sizing:border-box}
+.create-modal textarea{font-family:'JetBrains Mono','Fira Code',monospace;font-size:.8rem;resize:vertical;min-height:120px;line-height:1.5}
+.create-modal input:focus,.create-modal select:focus,.create-modal textarea:focus{outline:none;border-color:var(--accent)}
+.create-modal .modal-footer{padding:12px 20px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px}
+.create-modal .modal-footer button{padding:6px 18px;border-radius:6px;font-size:.85rem;cursor:pointer;border:1px solid var(--border);background:var(--bg-input);color:var(--fg)}
+.create-modal .modal-footer button.primary{background:var(--accent);color:#000;border-color:var(--accent);font-weight:600}
+.create-modal .modal-footer button:hover{opacity:.85}
+
+/* Shared tab styles used by modules */
+.ctrl-tabs{display:flex;gap:2px;background:var(--bg);border-radius:var(--radius);padding:3px;margin-bottom:16px;width:fit-content}
+.ctrl-tab{padding:8px 16px;border-radius:var(--radius-sm);font-size:12px;font-weight:500;background:none;color:var(--fg2);border:none;cursor:pointer;transition:all .15s}
+.ctrl-tab:hover{color:var(--fg);background:var(--bg-card2)}
+.ctrl-tab.active{background:var(--accent);color:#000;font-weight:600}
+
+/* Shared trail toggle */
+.trail-toggle{display:flex;gap:2px;background:var(--bg);border-radius:var(--radius-sm);padding:2px}
+.trail-btn{padding:5px 10px;border-radius:5px;font-size:11px;background:none;color:var(--fg2);border:none;cursor:pointer}
+.trail-btn.active{background:var(--accent);color:#000}
+
+@media(max-width:1200px){.card-grid{grid-template-columns:1fr 1fr}.metric-row{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:800px){#sidebar{display:none}.metric-row{grid-template-columns:1fr}.card-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<!-- SIDEBAR -->
+<aside id="sidebar">
+  <div class="brand"><div class="brand-icon">S</div><div><div class="brand-name">Surds</div><div class="brand-sub">Infrastructure Intelligence</div></div></div>
+  <nav>
+    <div class="nav-label">Monitor</div>
+    <a class="nav-item active" onclick="switchPage('dashboard')" id="nav-dashboard"><span class="icon">&#9638;</span> Dashboard</a>
+    <a class="nav-item" onclick="switchPage('sensors')" id="nav-sensors"><span class="icon">&#9673;</span> Sensors</a>
+    <a class="nav-item" onclick="switchPage('alerts')" id="nav-alerts"><span class="icon">&#9888;</span> Alerts</a>
+    <div class="nav-label">Building</div>
+    <a class="nav-item" onclick="switchPage('editor')" id="nav-editor"><span class="icon">&#9998;</span> Floor Editor</a>
+    <a class="nav-item" onclick="switchPage('3d')" id="nav-3d"><span class="icon">&#9635;</span> 3D View</a>
+    <div class="nav-section-slot" data-section="building"></div>
+    <div class="nav-section-slot" data-section="energy"></div>
+    <div class="nav-section-slot" data-section="infrastructure"></div>
+    <div class="nav-section-slot" data-section="analytics"></div>
+  </nav>
+  <div class="user-block">
+    <div class="user-avatar" id="user-avatar">SC</div>
+    <div class="user-info"><div class="user-name" id="user-name">Surds Corp</div><div class="user-role" id="user-role">Building Admin</div></div>
+    <select id="sel-principal" style="position:absolute;opacity:0;width:100%;left:0;cursor:pointer;" onchange="onPrincipalChange()"><option value="">All (Admin)</option></select>
+  </div>
+</aside>
+
+<!-- MAIN -->
+<div id="content">
+  <div id="header">
+    <div><h1 id="page-title">Dashboard Overview</h1><div class="subtitle" id="page-subtitle">Real-time monitoring of all zones and sensors</div></div>
+    <div class="actions">
+      <select id="sel-building" onchange="poll()"></select>
+      <select id="sel-floor" onchange="poll()"><option value="">All Floors</option></select>
+      <div class="view-tabs">
+        <button class="view-tab active" id="vt-2d" onclick="setView('2d')">2D</button>
+        <button class="view-tab" id="vt-3d" onclick="setView('3d')">3D</button>
+      </div>
+      <button class="theme-btn" onclick="toggleTheme()" title="Toggle light/dark theme">
+        <span class="theme-icon-sun">&#9728;</span>
+        <span class="theme-icon-moon">&#9790;</span>
+      </button>
+    </div>
+  </div>
+
+  <div id="status-bar">
+    <span class="status-item"><span class="dot"></span> System Online</span>
+    <span class="status-item">&#8226; Entities: <b id="stat-entities">0</b></span>
+    <span class="status-item">&#8226; Tick: <b id="stat-tick">0</b></span>
+    <span class="alert-badge" id="alert-count-badge" onclick="switchPage('alerts')">0 alerts</span>
+  </div>
+
+  <!-- ═══ DASHBOARD PAGE ═══ -->
+  <div class="page active" id="page-dashboard">
+    <div class="metric-row">
+      <div class="metric-card"><div class="label">Avg Temperature</div><div class="value" id="mc-temp">--</div><div class="sub info" id="mc-temp-sub"></div><div class="card-icon temp">&#127777;</div></div>
+      <div class="metric-card"><div class="label">Humidity</div><div class="value" id="mc-humidity">--</div><div class="sub good">Within range</div><div class="card-icon humid">&#128167;</div></div>
+      <div class="metric-card"><div class="label">CO&#8322; Levels</div><div class="value" id="mc-co2">--</div><div class="sub info" id="mc-co2-sub"></div><div class="card-icon co2">&#127811;</div></div>
+      <div class="metric-card"><div class="label">Total Power</div><div class="value" id="mc-power">--</div><div class="sub" id="mc-power-sub" style="color:var(--purple)"></div><div class="card-icon energy">&#9889;</div></div>
+    </div>
+    <div class="card-grid">
+      <div class="card">
+        <div class="card-header"><span class="card-title">Thermal Heatmap</span><span class="card-badge live">Live</span></div>
+        <div id="heatmap-container"><svg id="heatmap-svg" xmlns="http://www.w3.org/2000/svg"></svg></div>
+        <div class="heatmap-legend">
+          <div class="legend-item"><div class="legend-swatch" style="background:#3b82f6"></div>Cold</div>
+          <div class="legend-item"><div class="legend-swatch" style="background:#22c55e"></div>Optimal</div>
+          <div class="legend-item"><div class="legend-swatch" style="background:#f59e0b"></div>Warm</div>
+          <div class="legend-item"><div class="legend-swatch" style="background:#ef4444"></div>Hot</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-header"><span class="card-title">Occupancy</span></div>
+        <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:12px"><span class="occ-big" id="occ-total">0</span><span style="font-size:13px;color:var(--fg2)">Current</span></div>
+        <div style="height:120px"><canvas id="occ-chart"></canvas></div>
+      </div>
+      <div class="card">
+        <div class="card-header"><span class="card-title">HVAC Quick Controls</span></div>
+        <div class="control-item"><div class="control-left"><div class="ctrl-icon cool">&#10052;</div><div><div class="control-label">Cooling</div><div class="control-sub">All zones</div></div></div><label class="toggle"><input type="checkbox" id="ctrl-cool-toggle" checked onchange="toggleCooling()"><span class="slider"></span></label></div>
+        <div class="control-item"><div class="control-left"><div class="ctrl-icon heat">&#9832;</div><div><div class="control-label">Heating</div><div class="control-sub">Standby</div></div></div><label class="toggle"><input type="checkbox" id="ctrl-heat-toggle" onchange="toggleHeating()"><span class="slider"></span></label></div>
+        <div class="control-item"><div class="control-left"><div class="ctrl-icon vent">&#10547;</div><div><div class="control-label">Ventilation</div><div class="control-sub">Auto</div></div></div><label class="toggle"><input type="checkbox" checked><span class="slider"></span></label></div>
+        <div class="target-temp"><label>Target</label><input type="range" id="global-setpoint" min="16" max="30" step="0.5" value="22" oninput="document.getElementById('global-sp-val').textContent=this.value+'°C'" style="flex:1;accent-color:var(--accent)"><span class="val" id="global-sp-val">22.0°C</span></div>
+      </div>
+    </div>
+    <div class="card-grid-2">
+      <div class="card"><div class="card-header"><span class="card-title">Zone Status</span></div><div id="zone-list"></div></div>
+      <div class="card"><div class="card-header"><span class="card-title">Active Alerts</span><span class="card-badge count" id="alert-card-count">0</span></div><div id="alert-list"></div></div>
+    </div>
+    <div class="card-grid-2">
+      <div class="card"><div class="card-header"><span class="card-title">Energy Consumption</span></div><div style="height:200px"><canvas id="energy-chart"></canvas></div></div>
+      <div class="card"><div class="card-header"><span class="card-title">Floor Summary</span></div><div style="height:200px"><canvas id="floor-summary-chart"></canvas></div></div>
+    </div>
+    <div id="three-container"></div>
+  </div>
+
+  <!-- ═══ EDITOR PAGE ═══ -->
+  <div class="page" id="page-editor" style="padding:0">
+    <div id="editor-page">
+      <!-- Toolbar -->
+      <div id="editor-toolbar">
+        <div class="tool-group">
+          <button class="tool-btn active" id="tool-select" onclick="setEditorTool('select')"><span class="ticon">&#9995;</span> Select</button>
+          <button class="tool-btn" id="tool-room" onclick="setEditorTool('room')"><span class="ticon">&#9634;</span> Room</button>
+          <button class="tool-btn" id="tool-sensor" onclick="setEditorTool('sensor')"><span class="ticon">&#9673;</span> Sensor</button>
+          <button class="tool-btn" id="tool-thermostat" onclick="setEditorTool('thermostat')"><span class="ticon">&#127777;</span> Thermostat</button>
+          <button class="tool-btn" id="tool-damper" onclick="setEditorTool('damper')"><span class="ticon">&#9649;</span> Damper</button>
+          <button class="tool-btn" id="tool-ac" onclick="setEditorTool('ac')"><span class="ticon">&#10052;</span> AC Unit</button>
+          <button class="tool-btn" id="tool-duct" onclick="setEditorTool('duct')"><span class="ticon">&#8943;</span> Duct</button>
+        </div>
+        <div class="toolbar-sep"></div>
+        <div class="tool-group">
+          <button class="tool-btn" onclick="setEditorTool('move')"><span class="ticon">&#10021;</span> Move</button>
+          <button class="tool-btn" onclick="setEditorTool('resize')"><span class="ticon">&#8690;</span> Resize</button>
+        </div>
+        <div class="toolbar-sep"></div>
+        <label class="toolbar-label">Blueprint:</label>
+        <button class="tool-btn" onclick="document.getElementById('blueprint-file').click()"><span class="ticon">&#128190;</span> Load Image</button>
+        <input type="file" id="blueprint-file" accept="image/*" onchange="loadBlueprint(event)">
+        <input type="range" id="blueprint-opacity" min="0" max="100" value="30" style="width:80px;accent-color:var(--accent)" oninput="editorDraw()" title="Blueprint opacity">
+        <div class="toolbar-sep"></div>
+        <label class="toolbar-label">Floor:</label>
+        <select id="editor-floor" onchange="editorDraw()"></select>
+        <div class="toolbar-sep"></div>
+        <label class="toolbar-label">Sensor Type:</label>
+        <select id="sensor-type-sel">
+          <option value="temperature">Temperature</option><option value="humidity">Humidity</option>
+          <option value="co2">CO2</option><option value="occupancy">Occupancy</option>
+          <option value="motion">Motion</option><option value="pressure">Pressure</option>
+          <option value="airflow">Airflow</option>
+        </select>
+        <div class="toolbar-info" id="editor-coords">X: -- Y: --</div>
+      </div>
+
+      <!-- Canvas + Props -->
+      <div id="editor-area">
+        <div id="editor-canvas-wrap">
+          <canvas id="editor-canvas"></canvas>
+          <div id="transform-overlay">
+            World: <span id="tf-world">-- , --</span> | Screen: <span id="tf-screen">-- , --</span> | Zoom: <span id="tf-zoom">1.00</span>
+          </div>
+        </div>
+        <div id="editor-props">
+          <div class="prop-header">Properties</div>
+          <div id="props-empty" style="color:var(--fg3);font-size:12px;text-align:center;padding:40px 0;">Select or create an entity</div>
+          <div id="props-content" style="display:none">
+            <div class="prop-group">
+              <h4>Identity</h4>
+              <div class="prop-row"><label>ID</label><input type="text" id="pe-id" readonly style="opacity:.6"></div>
+              <div class="prop-row"><label>Schema</label><input type="text" id="pe-schema" readonly style="opacity:.6"></div>
+              <div class="prop-row"><label>Label</label><input type="text" id="pe-label" onchange="savePropEdit()"></div>
+              <div class="prop-row"><label>Parent</label><select id="pe-parent" onchange="saveParentEdit()"></select></div>
+            </div>
+            <div class="prop-group">
+              <h4>Bounds (meters)</h4>
+              <div class="prop-row"><label>Min X,Y,Z</label><input type="number" class="coord" id="pe-bminx" step="0.5" onchange="saveGeomEdit()"><input type="number" class="coord" id="pe-bminy" step="0.5" onchange="saveGeomEdit()"><input type="number" class="coord" id="pe-bminz" step="0.5" onchange="saveGeomEdit()"></div>
+              <div class="prop-row"><label>Max X,Y,Z</label><input type="number" class="coord" id="pe-bmaxx" step="0.5" onchange="saveGeomEdit()"><input type="number" class="coord" id="pe-bmaxy2" step="0.5" onchange="saveGeomEdit()"><input type="number" class="coord" id="pe-bmaxz" step="0.5" onchange="saveGeomEdit()"></div>
+            </div>
+            <div class="prop-group">
+              <h4>Position (meters)</h4>
+              <div class="prop-row"><label>X,Y,Z</label><input type="number" class="coord" id="pe-px" step="0.5" onchange="saveGeomEdit()"><input type="number" class="coord" id="pe-py" step="0.5" onchange="saveGeomEdit()"><input type="number" class="coord" id="pe-pz" step="0.5" onchange="saveGeomEdit()"></div>
+            </div>
+            <div class="prop-group" id="pe-custom-props">
+              <h4>Properties</h4>
+              <div id="pe-props-list"></div>
+            </div>
+            <div class="prop-actions">
+              <button class="btn-sm btn-accent" onclick="savePropEdit()">Save</button>
+              <button class="btn-sm btn-red" onclick="deleteSelectedEntity()">Delete</button>
+              <button class="btn-sm btn-blue" onclick="duplicateSelectedEntity()">Duplicate</button>
+            </div>
+          </div>
+
+          <!-- Entity List -->
+          <div style="margin-top:20px;border-top:1px solid var(--border);padding-top:16px">
+            <div class="prop-header">Entities on Floor</div>
+            <div id="editor-entity-list" style="max-height:300px;overflow-y:auto"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ SENSORS PAGE ═══ -->
+  <div class="page" id="page-sensors">
+    <div id="sensors-grid"></div>
+  </div>
+
+  <!-- ═══ ALERTS PAGE ═══ -->
+  <div class="page" id="page-alerts">
+    <div class="metric-row">
+      <div class="metric-card"><div class="label">Active Alerts</div><div class="value" id="alerts-active-count">0</div><div class="sub warn" id="alerts-active-sub">--</div><div class="card-icon temp">&#9888;</div></div>
+      <div class="metric-card"><div class="label">Critical</div><div class="value" id="alerts-critical-count">0</div><div class="sub" style="color:var(--red)">Requires attention</div><div class="card-icon" style="background:rgba(239,68,68,.15);color:var(--red)">&#9888;</div></div>
+      <div class="metric-card"><div class="label">Warnings</div><div class="value" id="alerts-warn-count">0</div><div class="sub" style="color:var(--orange)">Monitor</div><div class="card-icon" style="background:rgba(245,158,11,.15);color:var(--orange)">&#9650;</div></div>
+      <div class="metric-card"><div class="label">Total Events</div><div class="value" id="alerts-total-count">0</div><div class="sub info">All time</div><div class="card-icon humid">&#9201;</div></div>
+    </div>
+    <div class="card-grid-2">
+      <div class="card">
+        <div class="card-header"><span class="card-title">Active Alerts</span><span class="card-badge count" id="alerts-badge">0</span></div>
+        <div id="alerts-active-list" style="max-height:500px;overflow-y:auto"></div>
+      </div>
+      <div class="card">
+        <div class="card-header"><span class="card-title">Event History</span><span class="card-badge">Recent</span></div>
+        <div id="alerts-history-list" style="max-height:500px;overflow-y:auto"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ 3D VIEW PAGE ═══ -->
+  <div class="page" id="page-3d">
+    <div class="card" style="padding:0;overflow:hidden;min-height:calc(100vh - 180px)">
+      <div style="display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--border)">
+        <span class="card-title" style="flex:1">3D Building Visualization</span>
+        <select id="sel-floor-3d" onchange="update3DView()" style="font-size:11px;padding:4px 8px;background:var(--bg-input);color:var(--fg);border:1px solid var(--border);border-radius:var(--radius-sm)"><option value="">All Floors</option></select>
+        <button onclick="reset3DCamera()" style="font-size:11px;padding:5px 10px">Reset View</button>
+      </div>
+      <div id="three-container-full" style="width:100%;min-height:calc(100vh - 230px)"></div>
+    </div>
+  </div>
+
+  <!-- Module pages injected here -->
+  <div id="module-pages"></div>
+
+</div> <!-- close #content -->
+
+<!-- Room Detail Slide-over (shared) -->
+<div id="room-detail">
+  <button class="detail-close" onclick="closeDetail()">&times;</button>
+  <div class="detail-head"><h2 id="det-name">Room</h2><div class="sub" id="det-sub"></div></div>
+  <div class="detail-body">
+    <div class="detail-gauges">
+      <div class="detail-gauge" id="dg-temp"><div class="dg-val" id="dgv-temp">--</div><div class="dg-label">Temp °C</div></div>
+      <div class="detail-gauge" id="dg-humid"><div class="dg-val" id="dgv-humid">--</div><div class="dg-label">Humidity %</div></div>
+      <div class="detail-gauge" id="dg-co2"><div class="dg-val" id="dgv-co2">--</div><div class="dg-label">CO₂ ppm</div></div>
+    </div>
+    <div style="display:flex;gap:10px;margin-bottom:20px">
+      <div class="detail-gauge" style="flex:1"><div class="dg-val" id="dgv-occ">--</div><div class="dg-label">Occupancy</div></div>
+      <div class="detail-gauge" style="flex:2"><div class="dg-label">Comfort</div><div class="comfort-bar"><div class="comfort-fill" id="comfort-fill" style="width:80%;background:var(--green)"></div></div><div class="dg-val" id="dgv-comfort" style="font-size:14px;margin-top:4px">--</div></div>
+    </div>
+    <div class="detail-section"><h3>AC Controls</h3>
+      <div style="display:flex;gap:8px;margin-bottom:10px"><select id="ctrl-mode" onchange="setACMode()" style="flex:1"><option value="cool">Cool</option><option value="heat">Heat</option><option value="fan">Fan</option><option value="auto">Auto</option><option value="off">Off</option></select><select id="ctrl-energy" onchange="setEnergyMode()" style="flex:1"><option value="normal">Normal</option><option value="eco">Eco</option><option value="boost">Boost</option></select></div>
+      <div style="display:flex;align-items:center;gap:8px"><label style="font-size:12px;color:var(--fg2);min-width:60px">Setpoint</label><input type="range" id="ctrl-setpoint" min="16" max="30" step="0.5" oninput="updateSetpointDisplay()" onchange="setSetpoint()" style="flex:1;accent-color:var(--accent)"><span style="font-size:15px;font-weight:700;color:var(--accent);min-width:50px;text-align:right" id="setpoint-val">22.0°C</span></div>
+    </div>
+    <div class="detail-section"><h3>Damper</h3><div style="display:flex;align-items:center;gap:8px"><label style="font-size:12px;color:var(--fg2);min-width:60px">Position</label><input type="range" id="ctrl-damper" min="0" max="100" step="1" oninput="updateDamperDisplay()" style="flex:1;accent-color:var(--accent)"><span style="font-size:13px;font-weight:600;min-width:40px;text-align:right" id="damper-val">50%</span></div></div>
+    <div class="detail-section"><h3>Sensors</h3><div id="sensor-list"></div></div>
+  </div>
+</div>
+
+<script src="/gui/gui_registry.js"></script>
+<script>
+// ═══════════════════════════════════════════════════════════════════════════════
+//  THEME
+// ═══════════════════════════════════════════════════════════════════════════════
+function initTheme() {
+  const saved = localStorage.getItem('surds-theme') || 'dark';
+  document.documentElement.setAttribute('data-theme', saved);
+}
+function toggleTheme() {
+  const current = document.documentElement.getAttribute('data-theme') || 'dark';
+  const next = current === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  localStorage.setItem('surds-theme', next);
+  // Destroy charts so they rebuild with new theme colors
+  if (typeof energyChart !== 'undefined' && energyChart) { energyChart.destroy(); energyChart = null; }
+  if (typeof floorChart !== 'undefined' && floorChart) { floorChart.destroy(); floorChart = null; }
+  if (typeof currentPage !== 'undefined' && currentPage === 'dashboard') { try { renderEnergyChart(); renderFloorSummary(); } catch(e){} }
+}
+initTheme();
+
+function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+function isDark() { return (document.documentElement.getAttribute('data-theme') || 'dark') === 'dark'; }
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════════════════════════════════════════
+const API = '';
+let state = { entities:{}, schemas:{}, relations:[], principals:{} };
+let dashboard = null;
+let selectedRoom = null;
+let currentPage = 'dashboard';
+let currentView = '2d';
+let energyChart=null, occChart=null, floorChart=null;
+let occHistory = [];
+let scene,camera,renderer,controls,threeInited=false;
+let floorMeshes = {};
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  API
+// ═══════════════════════════════════════════════════════════════════════════════
+function principalParam(){const p=document.getElementById('sel-principal').value;return p?`?principal=${encodeURIComponent(p)}`:''}
+async function fetchState(){try{state=await(await fetch(API+'/state'+principalParam())).json()}catch(e){} return state}
+async function fetchDashboard(){try{dashboard=await(await fetch(API+'/hvac/dashboard')).json()}catch(e){} return dashboard}
+async function fetchEvents(){try{return await(await fetch(API+'/events?limit=50')).json()}catch(e){return[]}}
+async function setProperty(eid,props){await fetch(API+`/entity/${eid}/property`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(props)})}
+async function setGeometry(eid,geom){await fetch(API+`/entity/${eid}/geometry`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(geom)})}
+async function createEntity(data){const r=await fetch(API+'/entity',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});return await r.json()}
+async function deleteEntity(eid){await fetch(API+`/entity/${eid}`,{method:'DELETE'})}
+async function createRelation(src,tgt,type){await fetch(API+'/relation',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source:src,target:tgt,type})})}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  ENTITY HELPERS
+// ═══════════════════════════════════════════════════════════════════════════════
+function entsBySchema(s){return Object.values(state.entities).filter(e=>e.schema_id===s)}
+function childrenOf(pid){return Object.values(state.entities).filter(e=>e.parent_id===pid)}
+function childrenOfSchema(pid,s){return childrenOf(pid).filter(e=>e.schema_id===s)}
+function descendantsOf(pid,s){let r=[],q=[pid];while(q.length){let p=q.shift();for(const e of Object.values(state.entities)){if(e.parent_id===p){if(!s||e.schema_id===s)r.push(e);q.push(e.id)}}}return r}
+function prop(e,k,d=0){if(!e||!e.properties)return d;const p=e.properties[k];if(p==null)return d;return typeof p==='object'?(p.value!==undefined?p.value:d):p}
+function propStr(e,k,d=''){return String(prop(e,k,d))}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  TEMPERATURE
+// ═══════════════════════════════════════════════════════════════════════════════
+function tempHeatColor(t){t=Math.max(16,Math.min(32,t));if(t<=20)return'#3b82f6';if(t<=23)return'#22c55e';if(t<=26)return'#f59e0b';return'#ef4444'}
+function tempGaugeClass(t){return t<19?'dg-cold':t<23?'dg-cool':t<27?'dg-warm':'dg-hot'}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  SELECTORS
+// ═══════════════════════════════════════════════════════════════════════════════
+function populateSelectors(){
+  const bs=document.getElementById('sel-building'),fs=document.getElementById('sel-floor'),ps=document.getElementById('sel-principal'),ef=document.getElementById('editor-floor');
+  const buildings=entsBySchema('building');
+  const curB=bs.value; bs.innerHTML='';
+  buildings.forEach(b=>{const o=document.createElement('option');o.value=b.id;o.text=propStr(b,'label',b.id);bs.appendChild(o)});
+  if(curB&&buildings.find(b=>b.id===curB))bs.value=curB;
+  const bid=bs.value;
+  const floors=childrenOfSchema(bid,'floor').sort((a,b)=>prop(a,'level')-prop(b,'level'));
+  const curF=fs.value; fs.innerHTML='<option value="">All Floors</option>';
+  floors.forEach(f=>{const o=document.createElement('option');o.value=f.id;o.text=propStr(f,'label',f.id);fs.appendChild(o)});
+  if(curF&&floors.find(f=>f.id===curF))fs.value=curF;
+  if(ef){const curEF=ef.value;ef.innerHTML='';floors.forEach(f=>{const o=document.createElement('option');o.value=f.id;o.text=propStr(f,'label',f.id);ef.appendChild(o)});if(curEF&&floors.find(f=>f.id===curEF))ef.value=curEF}
+  // Principals
+  if(ps){try{const pp=state.principals||{};const curP=ps.value;ps.innerHTML='<option value="">All (Admin)</option>';Object.entries(pp).forEach(([id,p])=>{const o=document.createElement('option');o.value=id;o.text=p.label||id;ps.appendChild(o)});if(curP)ps.value=curP}catch(e){}}
+}
+
+function onPrincipalChange(){
+  const p=document.getElementById('sel-principal');
+  const sel=p.options[p.selectedIndex];
+  document.getElementById('user-name').textContent=sel.text;
+  document.getElementById('user-role').textContent=p.value?'Tenant':'Building Admin';
+  document.getElementById('user-avatar').textContent=(sel.text||'A').substring(0,2).toUpperCase();
+  poll();
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  PAGE SWITCH
+// ═══════════════════════════════════════════════════════════════════════════════
+function switchPage(page){
+  currentPage=page;
+  document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
+  const nav=document.getElementById('nav-'+page); if(nav)nav.classList.add('active');
+  document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+  // Core pages
+  const corePages={dashboard:'page-dashboard',editor:'page-editor',sensors:'page-sensors',alerts:'page-alerts','3d':'page-3d'};
+  const coreTitles={dashboard:['Dashboard Overview','Real-time monitoring of all zones and sensors'],editor:['Floor Plan Editor','Draw rooms, place sensors, configure the digital twin'],sensors:['Sensor Network','All sensor readings and status'],'3d':['3D Building View','Interactive 3D visualization'],alerts:['Alerts & Events','Active alerts and event history']};
+  if(corePages[page]){
+    const target=document.getElementById(corePages[page]);
+    if(target)target.classList.add('active');
+    const t=coreTitles[page]||coreTitles.dashboard;
+    document.getElementById('page-title').textContent=t[0];
+    document.getElementById('page-subtitle').textContent=t[1];
+    if(page==='editor'){editorInit();editorDraw()}
+    if(page==='sensors'){renderSensorsPage()}
+    if(page==='alerts'){pollAlertsPage()}
+    if(page==='3d'){init3DPage();}
+    if(page==='dashboard'){if(currentView==='3d')setView('3d');else setView('2d');}
+  } else {
+    // Delegate to module system
+    SurdsModules.handleSwitch(page);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  DASHBOARD (metrics, heatmap, zones, alerts, charts)
+// ═══════════════════════════════════════════════════════════════════════════════
+function updateMetrics(){
+  if(!dashboard)return;
+  let tt=0,fc=dashboard.floors?dashboard.floors.length:0;
+  if(dashboard.floors)dashboard.floors.forEach(f=>tt+=f.avg_temp_c||0);
+  const at=fc?tt/fc:0;
+  document.getElementById('mc-temp').textContent=at.toFixed(1)+'°C';
+  document.getElementById('mc-temp-sub').textContent=(at-22>0?'+':'')+((at-22).toFixed(1))+'°C from target';
+  const rooms=entsBySchema('room');let hS=0,cS=0;
+  rooms.forEach(r=>{hS+=prop(r,'current_humidity',50);cS+=prop(r,'current_co2_ppm',400)});
+  const aH=rooms.length?hS/rooms.length:50,aC=rooms.length?cS/rooms.length:400;
+  document.getElementById('mc-humidity').textContent=aH.toFixed(0)+'%';
+  document.getElementById('mc-co2').textContent=aC.toFixed(0)+' ppm';
+  document.getElementById('mc-co2-sub').textContent=aC>800?'Increased ventilation':'Normal';
+  document.getElementById('mc-co2-sub').className='sub '+(aC>800?'warn':'good');
+  document.getElementById('mc-power').textContent=(dashboard.total_power_kw||0).toFixed(1)+' kW';
+  document.getElementById('mc-power-sub').textContent=((dashboard.total_power_kw||0)/100*100).toFixed(0)+'% capacity';
+  document.getElementById('alert-count-badge').textContent=(dashboard.alert_count||0)+' alerts';
+  document.getElementById('alert-card-count').textContent=dashboard.alert_count||0;
+  document.getElementById('stat-entities').textContent=Object.keys(state.entities).length;
+  document.getElementById('stat-tick').textContent=state.tick||0;
+}
+
+function renderHeatmap(){
+  const svg=document.getElementById('heatmap-svg'),c=document.getElementById('heatmap-container');
+  const W=c.clientWidth||400,H=240,bid=document.getElementById('sel-building').value,fid=document.getElementById('sel-floor').value;
+  let rooms; if(fid)rooms=childrenOfSchema(fid,'room');
+  else{rooms=[];childrenOfSchema(bid,'floor').forEach(f=>rooms.push(...childrenOfSchema(f.id,'room')))}
+  let mnX=1e9,mnY=1e9,mxX=-1e9,mxY=-1e9;
+  const rbs=rooms.map(r=>{const b=r.bounds;if(!b)return null;const mn=b.min||[0,0,0],mx=b.max||[10,10,10];const x0=mn[0]??mn.x??0,y0=mn[2]??mn.z??0,x1=mx[0]??mx.x??0,y1=mx[2]??mx.z??0;mnX=Math.min(mnX,x0);mnY=Math.min(mnY,y0);mxX=Math.max(mxX,x1);mxY=Math.max(mxY,y1);return{room:r,x0,y0,x1,y1}}).filter(Boolean);
+  if(!rbs.length){svg.innerHTML='<text x="50%" y="50%" text-anchor="middle" fill="#64748b" font-size="13">No rooms</text>';return}
+  const p=16,wW=mxX-mnX||1,wH=mxY-mnY||1,sc=Math.min((W-p*2)/wW,(H-p*2)/wH),ox=p+(W-p*2-wW*sc)/2,oy=p+(H-p*2-wH*sc)/2;
+  const tx=x=>ox+(x-mnX)*sc,ty=y=>oy+(y-mnY)*sc;
+  let h='';
+  rbs.forEach(({room,x0,y0,x1,y1})=>{const sx=tx(x0),sy=ty(y0),sw=(x1-x0)*sc,sh=(y1-y0)*sc;const t=prop(room,'current_temp_c',22),lb=propStr(room,'label',room.id),sel=selectedRoom===room.id?' selected':'';
+    h+=`<rect class="heatmap-cell${sel}" x="${sx}" y="${sy}" width="${sw}" height="${sh}" fill="${tempHeatColor(t)}" opacity="0.7" onclick="selectRoom('${room.id}')"/>`;
+    if(sw>40&&sh>25){h+=`<text class="heatmap-label" x="${sx+sw/2}" y="${sy+sh/2-3}" text-anchor="middle">${lb.length>12?lb.substring(0,10)+'..':lb}</text>`;h+=`<text class="heatmap-temp" x="${sx+sw/2}" y="${sy+sh/2+9}" text-anchor="middle">${t.toFixed(1)}°</text>`}});
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.innerHTML=h;
+}
+
+function renderZoneStatus(){
+  const rooms=entsBySchema('room'),list=document.getElementById('zone-list');
+  list.innerHTML=rooms.slice(0,10).map(r=>`<div class="zone-item" onclick="selectRoom('${r.id}')"><span class="zone-dot" style="background:${tempHeatColor(prop(r,'current_temp_c',22))}"></span><span class="zone-name">${propStr(r,'label',r.id)}</span><span class="zone-meta">${prop(r,'current_temp_c',22).toFixed(1)}°C &bull; ${Math.round(prop(r,'current_occupancy',0))} ppl</span></div>`).join('');
+}
+
+function updateOccupancy(){
+  const rooms=entsBySchema('room');let total=0;rooms.forEach(r=>total+=prop(r,'current_occupancy',0));
+  document.getElementById('occ-total').textContent=Math.round(total);
+  occHistory.push(total);if(occHistory.length>20)occHistory.shift();
+  const ctx=document.getElementById('occ-chart'),labels=occHistory.map(()=>'');
+  if(occChart){occChart.data.labels=labels;occChart.data.datasets[0].data=occHistory;occChart.update('none');return}
+  occChart=new Chart(ctx,{type:'line',data:{labels,datasets:[{data:occHistory,borderColor:'#22d3a7',backgroundColor:'rgba(34,211,167,.1)',fill:true,tension:.4,pointRadius:0,borderWidth:2}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{display:false},y:{display:false,min:0}}}});
+}
+
+function renderAlerts(events){
+  const list=document.getElementById('alert-list');
+  if(!events||!events.length){list.innerHTML='<div style="color:var(--fg3);font-size:12px;text-align:center;padding:20px 0">No alerts</div>';return}
+  list.innerHTML=events.slice(0,8).map(ev=>{const type=ev.type||ev.event_type||'info';const sev=type.includes('alarm')||type.includes('critical')?'critical':type.includes('warn')||type.includes('threshold')?'warning':'info';return`<div class="alert-card ${sev}"><div class="alert-icon-b">${sev==='critical'?'&#9888;':'&#9650;'}</div><div><div class="alert-title">${ev.description||ev.message||type}</div><div class="alert-desc">${ev.entity_id||''}</div></div></div>`}).join('');
+}
+
+function renderEnergyChart(){
+  if(!dashboard||!dashboard.floors)return;const ctx=document.getElementById('energy-chart'),labels=dashboard.floors.map(f=>f.label||f.id),data=dashboard.floors.map(f=>(f.avg_temp_c||22)*3.5);
+  if(energyChart){energyChart.data.labels=labels;energyChart.data.datasets[0].data=data;energyChart.update('none');return}
+  energyChart=new Chart(ctx,{type:'bar',data:{labels,datasets:[{label:'kWh',data,backgroundColor:'rgba(99,102,241,.6)',borderRadius:6,barPercentage:.6}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{ticks:{color:cssVar('--fg3')},grid:{display:false}},y:{ticks:{color:cssVar('--fg3')},grid:{color:cssVar('--border')}}}}});
+}
+
+function renderFloorSummary(){
+  if(!dashboard||!dashboard.floors)return;const ctx=document.getElementById('floor-summary-chart'),labels=dashboard.floors.map(f=>f.label||f.id),temps=dashboard.floors.map(f=>f.avg_temp_c||0),comf=dashboard.floors.map(f=>f.avg_comfort||0);
+  if(floorChart){floorChart.data.datasets[0].data=temps;floorChart.data.datasets[1].data=comf;floorChart.update('none');return}
+  floorChart=new Chart(ctx,{type:'bar',data:{labels,datasets:[{label:'Temp °C',data:temps,backgroundColor:'rgba(59,130,246,.5)',borderRadius:6,yAxisID:'y'},{label:'Comfort %',data:comf,backgroundColor:'rgba(34,211,167,.5)',borderRadius:6,yAxisID:'y1'}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:cssVar('--fg3'),font:{size:11}}}},scales:{x:{ticks:{color:cssVar('--fg3')},grid:{display:false}},y:{position:'left',min:16,max:32,ticks:{color:cssVar('--fg3')},grid:{color:cssVar('--border')}},y1:{position:'right',min:0,max:100,ticks:{color:cssVar('--fg3')},grid:{display:false}}}}});
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  ROOM DETAIL
+// ═══════════════════════════════════════════════════════════════════════════════
+function selectRoom(rid){selectedRoom=rid;updateDetailPanel();renderHeatmap();document.getElementById('room-detail').classList.add('open')}
+function closeDetail(){document.getElementById('room-detail').classList.remove('open');selectedRoom=null;renderHeatmap()}
+function updateDetailPanel(){
+  if(!selectedRoom||!state.entities[selectedRoom])return;
+  const r=state.entities[selectedRoom],t=prop(r,'current_temp_c',22),h=prop(r,'current_humidity',50),c=prop(r,'current_co2_ppm',400),o=prop(r,'current_occupancy',0),cf=prop(r,'comfort_score',50),fl=state.entities[r.parent_id];
+  document.getElementById('det-name').textContent=propStr(r,'label',r.id);document.getElementById('det-sub').textContent=(fl?propStr(fl,'label',fl.id):'')+' | '+r.id;
+  document.getElementById('dg-temp').className='detail-gauge '+tempGaugeClass(t);document.getElementById('dgv-temp').textContent=t.toFixed(1);
+  document.getElementById('dgv-humid').textContent=h.toFixed(0);document.getElementById('dg-co2').className='detail-gauge '+(c>1000?'dg-hot':c>800?'dg-warm':'dg-cool');document.getElementById('dgv-co2').textContent=c.toFixed(0);document.getElementById('dgv-occ').textContent=Math.round(o);
+  const pct=Math.min(100,Math.max(0,cf));document.getElementById('dgv-comfort').textContent=pct.toFixed(0)+'%';const cfill=document.getElementById('comfort-fill');cfill.style.width=pct+'%';cfill.style.background=pct>=70?'var(--green)':pct>=40?'var(--orange)':'var(--red)';
+  const th=childrenOfSchema(selectedRoom,'thermostat')[0];if(th){document.getElementById('ctrl-mode').value=propStr(th,'mode','cool');document.getElementById('ctrl-setpoint').value=prop(th,'setpoint_c',22);document.getElementById('setpoint-val').textContent=prop(th,'setpoint_c',22).toFixed(1)+'°C'}
+  document.getElementById('ctrl-energy').value=propStr(r,'energy_mode','normal');
+  const dm=childrenOfSchema(selectedRoom,'damper')[0];if(dm){document.getElementById('ctrl-damper').value=prop(dm,'position_pct',50);document.getElementById('damper-val').textContent=prop(dm,'position_pct',50).toFixed(0)+'%'}
+  const sensorColors={temperature:'#ef4444',humidity:'#3b82f6',co2:'#f59e0b',occupancy:'#22c55e',motion:'#a78bfa',pressure:'#94a3b8',airflow:'#06b6d4'};
+  document.getElementById('sensor-list').innerHTML=childrenOfSchema(selectedRoom,'sensor').map(s=>{const tp=propStr(s,'sensor_type','?'),rd=prop(s,'reading',0),u=propStr(s,'unit',''),mx=prop(s,'max_threshold',0),al=mx>0&&rd>mx;return`<div class="sensor-row"><span class="sensor-type"><span class="sdot" style="background:${sensorColors[tp]||'#94a3b8'}"></span>${tp}</span><span class="sensor-reading${al?' alert':''}">${rd.toFixed(1)} ${u}${al?' !!':''}</span></div>`}).join('');
+}
+
+function updateSetpointDisplay(){document.getElementById('setpoint-val').textContent=parseFloat(document.getElementById('ctrl-setpoint').value).toFixed(1)+'°C'}
+function updateDamperDisplay(){document.getElementById('damper-val').textContent=document.getElementById('ctrl-damper').value+'%'}
+async function setACMode(){if(!selectedRoom)return;const t=childrenOfSchema(selectedRoom,'thermostat')[0];if(t)await setProperty(t.id,{mode:document.getElementById('ctrl-mode').value})}
+async function setSetpoint(){if(!selectedRoom)return;const t=childrenOfSchema(selectedRoom,'thermostat')[0];if(t)await setProperty(t.id,{setpoint_c:parseFloat(document.getElementById('ctrl-setpoint').value)})}
+async function setEnergyMode(){if(!selectedRoom)return;await setProperty(selectedRoom,{energy_mode:document.getElementById('ctrl-energy').value})}
+async function toggleCooling(){const on=document.getElementById('ctrl-cool-toggle').checked;for(const ac of entsBySchema('ac_unit'))await setProperty(ac.id,{mode:on?'cool':'off'})}
+async function toggleHeating(){const on=document.getElementById('ctrl-heat-toggle').checked;for(const ac of entsBySchema('ac_unit'))await setProperty(ac.id,{mode:on?'heat':'off'})}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  3D VIEW
+// ═══════════════════════════════════════════════════════════════════════════════
+function initThree(){if(threeInited)return;threeInited=true;const c=document.getElementById('three-container');scene=new THREE.Scene();scene.background=new THREE.Color(0x0b0f19);camera=new THREE.PerspectiveCamera(50,c.clientWidth/c.clientHeight,.1,500);camera.position.set(60,50,60);camera.lookAt(0,0,0);renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(c.clientWidth,c.clientHeight);renderer.setPixelRatio(devicePixelRatio);c.appendChild(renderer.domElement);controls=new THREE.OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.dampingFactor=.1;scene.add(new THREE.AmbientLight(0x404060,1.5));const d=new THREE.DirectionalLight(0xffffff,1);d.position.set(30,50,20);scene.add(d);scene.add(new THREE.GridHelper(100,50,0x1e293b,0x111827));animate3d()}
+function animate3d(){requestAnimationFrame(animate3d);if(controls)controls.update();if(renderer&&currentView==='3d')renderer.render(scene,camera)}
+function update3DView(){if(!threeInited)return;Object.values(floorMeshes).forEach(g=>scene.remove(g));floorMeshes={};const bid=document.getElementById('sel-building').value;childrenOfSchema(bid,'floor').sort((a,b)=>prop(a,'level')-prop(b,'level')).forEach(floor=>{const g=new THREE.Group();g.position.y=prop(floor,'level',0)*5;const rooms=childrenOfSchema(floor.id,'room');let mnX=1e9,mnZ=1e9,mxX=-1e9,mxZ=-1e9;rooms.forEach(r=>{const b=r.bounds;if(!b)return;mnX=Math.min(mnX,(b.min||[0,0,0])[0]||0);mnZ=Math.min(mnZ,(b.min||[0,0,0])[2]||0);mxX=Math.max(mxX,(b.max||[10,10,10])[0]||0);mxZ=Math.max(mxZ,(b.max||[10,10,10])[2]||0)});if(mnX<1e9){const fg=new THREE.BoxGeometry(mxX-mnX+2,.3,mxZ-mnZ+2);const fm=new THREE.Mesh(fg,new THREE.MeshPhongMaterial({color:0x111827,transparent:true,opacity:.6}));fm.position.set((mnX+mxX)/2,-.15,(mnZ+mxZ)/2);g.add(fm);rooms.forEach(r=>{const b=r.bounds;if(!b)return;const mn=b.min||[0,0,0],mx=b.max||[10,10,10];const w=mx[0]-mn[0],d=mx[2]-mn[2],h=3,t=prop(r,'current_temp_c',22);const rm=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshPhongMaterial({color:new THREE.Color(tempHeatColor(t)),transparent:true,opacity:.3}));const eg=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(w,h,d)),new THREE.LineBasicMaterial({color:0x22d3a7}));const cx=(mn[0]+mx[0])/2,cz=(mn[2]+mx[2])/2;rm.position.set(cx,h/2,cz);eg.position.copy(rm.position);g.add(rm);g.add(eg)})}scene.add(g);floorMeshes[floor.id]=g})}
+function setView(v){currentView=v;document.getElementById('vt-2d').classList.toggle('active',v==='2d');document.getElementById('vt-3d').classList.toggle('active',v==='3d');document.getElementById('three-container').style.display=v==='3d'?'block':'none';if(v==='3d'){initThree();update3DView();const c=document.getElementById('three-container');if(renderer){renderer.setSize(c.clientWidth,c.clientHeight);camera.aspect=c.clientWidth/c.clientHeight;camera.updateProjectionMatrix()}}}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  EDITOR — Coordinate Transform System
+// ═══════════════════════════════════════════════════════════════════════════════
+// World coords: meters from building origin (what the server uses)
+// Screen coords: pixels on the canvas
+// Transform: pan (offset) + zoom (scale)
+let ed = {
+  tool: 'select',
+  canvas: null, ctx: null,
+  // Transform state
+  panX: 0, panY: 0, zoom: 1.0,
+  // Blueprint image
+  blueprint: null, blueprintOpacity: 0.3,
+  // Blueprint transform: maps blueprint pixels to world coords
+  // world = bp_origin + bp_pixel * bp_scale
+  bpOriginX: 0, bpOriginY: 0, bpScale: 0.1, // 1 pixel = 0.1 meters default
+  // Drawing state
+  drawing: false, drawStart: null, drawEnd: null,
+  // Selection
+  selectedId: null, dragOffset: null, dragging: false,
+  resizing: false, resizeHandle: null,
+  // Grid
+  gridSize: 1, // 1 meter
+  snapToGrid: true,
+};
+
+function editorInit() {
+  if (ed.canvas) return;
+  ed.canvas = document.getElementById('editor-canvas');
+  ed.ctx = ed.canvas.getContext('2d');
+  resizeEditorCanvas();
+  // Auto-center on floor content
+  const fid = document.getElementById('editor-floor').value;
+  const rooms = fid ? childrenOfSchema(fid, 'room') : [];
+  if (rooms.length) {
+    let mnX=1e9,mnY=1e9,mxX=-1e9,mxY=-1e9;
+    rooms.forEach(r => { const b=r.bounds; if(!b)return; mnX=Math.min(mnX,(b.min||[0,0,0])[0]||0); mnY=Math.min(mnY,(b.min||[0,0,0])[2]||0); mxX=Math.max(mxX,(b.max||[0,0,0])[0]||0); mxY=Math.max(mxY,(b.max||[0,0,0])[2]||0); });
+    if (mnX < 1e9) {
+      const cw = ed.canvas.width, ch = ed.canvas.height;
+      const worldW = mxX-mnX+10, worldH = mxY-mnY+10;
+      ed.zoom = Math.min(cw/worldW, ch/worldH) * 0.8;
+      ed.panX = cw/2 - ((mnX+mxX)/2)*ed.zoom;
+      ed.panY = ch/2 - ((mnY+mxY)/2)*ed.zoom;
+    }
+  } else { ed.zoom = 20; ed.panX = ed.canvas.width/2; ed.panY = ed.canvas.height/2; }
+  setupEditorEvents();
+}
+
+function resizeEditorCanvas() {
+  const wrap = document.getElementById('editor-canvas-wrap');
+  ed.canvas.width = wrap.clientWidth;
+  ed.canvas.height = wrap.clientHeight;
+}
+
+// World <-> Screen transforms
+function worldToScreen(wx, wy) { return { x: wx * ed.zoom + ed.panX, y: wy * ed.zoom + ed.panY }; }
+function screenToWorld(sx, sy) { return { x: (sx - ed.panX) / ed.zoom, y: (sy - ed.panY) / ed.zoom }; }
+function snap(v) { return ed.snapToGrid ? Math.round(v / ed.gridSize) * ed.gridSize : v; }
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  EDITOR — Drawing
+// ═══════════════════════════════════════════════════════════════════════════════
+function editorDraw() {
+  if (!ed.ctx) return;
+  const c = ed.canvas, ctx = ed.ctx, W = c.width, H = c.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = cssVar('--bg'); ctx.fillRect(0, 0, W, H);
+
+  // Blueprint image
+  if (ed.blueprint) {
+    const op = (document.getElementById('blueprint-opacity').value || 30) / 100;
+    ctx.globalAlpha = op;
+    // Blueprint is drawn at its world coords
+    const tl = worldToScreen(ed.bpOriginX, ed.bpOriginY);
+    const bw = ed.blueprint.width * ed.bpScale * ed.zoom;
+    const bh = ed.blueprint.height * ed.bpScale * ed.zoom;
+    ctx.drawImage(ed.blueprint, tl.x, tl.y, bw, bh);
+    ctx.globalAlpha = 1;
+  }
+
+  // Grid
+  const _dk = isDark();
+  ctx.strokeStyle = _dk ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.06)'; ctx.lineWidth = 1;
+  const tl = screenToWorld(0, 0), br = screenToWorld(W, H);
+  const gs = ed.gridSize;
+  const startX = Math.floor(tl.x / gs) * gs, startY = Math.floor(tl.y / gs) * gs;
+  for (let x = startX; x <= br.x; x += gs) { const sx = worldToScreen(x, 0).x; ctx.beginPath(); ctx.moveTo(sx, 0); ctx.lineTo(sx, H); ctx.stroke(); }
+  for (let y = startY; y <= br.y; y += gs) { const sy = worldToScreen(0, y).y; ctx.beginPath(); ctx.moveTo(0, sy); ctx.lineTo(W, sy); ctx.stroke(); }
+
+  // Origin crosshair
+  const o = worldToScreen(0, 0);
+  ctx.strokeStyle = _dk ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.15)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(o.x, 0); ctx.lineTo(o.x, H); ctx.moveTo(0, o.y); ctx.lineTo(W, o.y); ctx.stroke();
+
+  // Get floor entities
+  const fid = document.getElementById('editor-floor').value;
+  if (!fid) return;
+
+  // Draw rooms
+  const rooms = childrenOfSchema(fid, 'room');
+  rooms.forEach(r => {
+    const b = r.bounds; if (!b) return;
+    const mn = b.min || [0,0,0], mx = b.max || [10,10,10];
+    const x0 = mn[0]??0, z0 = mn[2]??0, x1 = mx[0]??0, z1 = mx[2]??0;
+    const p0 = worldToScreen(x0, z0), p1 = worldToScreen(x1, z1);
+    const w = p1.x - p0.x, h = p1.y - p0.y;
+    const temp = prop(r, 'current_temp_c', 22);
+    const sel = ed.selectedId === r.id;
+
+    ctx.fillStyle = tempHeatColor(temp) + '40'; ctx.fillRect(p0.x, p0.y, w, h);
+    ctx.strokeStyle = sel ? cssVar('--accent') : (_dk ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.15)'); ctx.lineWidth = sel ? 2.5 : 1;
+    if (sel) ctx.setLineDash([6, 3]); else ctx.setLineDash([]);
+    ctx.strokeRect(p0.x, p0.y, w, h); ctx.setLineDash([]);
+
+    // Label
+    const label = propStr(r, 'label', r.id);
+    ctx.fillStyle = _dk ? 'rgba(255,255,255,0.8)' : 'rgba(0,0,0,0.75)'; ctx.font = '11px Inter, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(label, p0.x + w/2, p0.y + h/2 - 4);
+    ctx.fillStyle = _dk ? 'rgba(255,255,255,0.5)' : 'rgba(0,0,0,0.5)'; ctx.font = '10px Inter, sans-serif';
+    ctx.fillText(temp.toFixed(1) + '°C', p0.x + w/2, p0.y + h/2 + 10);
+
+    // Resize handles if selected
+    if (sel) {
+      const hs = 6;
+      ctx.fillStyle = cssVar('--accent');
+      [[p0.x,p0.y],[p1.x,p0.y],[p0.x,p1.y],[p1.x,p1.y]].forEach(([hx,hy]) => {
+        ctx.fillRect(hx-hs/2, hy-hs/2, hs, hs);
+      });
+    }
+  });
+
+  // Draw point entities (sensors, thermostats, dampers, AC units)
+  const pointSchemas = ['sensor','thermostat','damper','ac_unit','light'];
+  const schemaIcons = { sensor:'S', thermostat:'T', damper:'D', ac_unit:'AC', light:'L' };
+  const schemaColors = { sensor:'#ef4444', thermostat:'#f59e0b', damper:'#a78bfa', ac_unit:'#3b82f6', light:'#eab308' };
+
+  pointSchemas.forEach(schema => {
+    const ents = descendantsOf(fid, schema);
+    ents.forEach(e => {
+      const pos = e.position;
+      if (!pos) return;
+      const px = pos[0]??pos.x??0, py = pos[2]??pos.z??0;
+      const sp = worldToScreen(px, py);
+      const sel = ed.selectedId === e.id;
+      const r = sel ? 10 : 7;
+      const col = schemaColors[schema] || '#94a3b8';
+
+      ctx.beginPath(); ctx.arc(sp.x, sp.y, r, 0, Math.PI*2);
+      ctx.fillStyle = col + '60'; ctx.fill();
+      ctx.strokeStyle = sel ? cssVar('--accent') : col; ctx.lineWidth = sel ? 2.5 : 1.5; ctx.stroke();
+      ctx.fillStyle = _dk ? '#fff' : '#000'; ctx.font = 'bold 8px Inter, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(schemaIcons[schema] || '?', sp.x, sp.y);
+
+      // Show sensor type below
+      if (schema === 'sensor' && ed.zoom > 8) {
+        ctx.fillStyle = _dk ? 'rgba(255,255,255,0.5)' : 'rgba(0,0,0,0.5)'; ctx.font = '9px Inter'; ctx.textBaseline = 'top';
+        ctx.fillText(propStr(e, 'sensor_type', ''), sp.x, sp.y + r + 2);
+      }
+    });
+  });
+
+  // Draw in-progress room
+  if (ed.drawing && ed.drawStart && ed.drawEnd && ed.tool === 'room') {
+    const p0 = worldToScreen(ed.drawStart.x, ed.drawStart.y);
+    const p1 = worldToScreen(ed.drawEnd.x, ed.drawEnd.y);
+    ctx.fillStyle = 'rgba(34,211,167,0.1)'; ctx.fillRect(p0.x, p0.y, p1.x-p0.x, p1.y-p0.y);
+    ctx.strokeStyle = cssVar('--accent'); ctx.lineWidth = 2; ctx.setLineDash([4,4]);
+    ctx.strokeRect(p0.x, p0.y, p1.x-p0.x, p1.y-p0.y); ctx.setLineDash([]);
+    // Dimensions
+    const wm = Math.abs(ed.drawEnd.x - ed.drawStart.x).toFixed(1);
+    const hm = Math.abs(ed.drawEnd.y - ed.drawStart.y).toFixed(1);
+    ctx.fillStyle = cssVar('--accent'); ctx.font = '11px Inter'; ctx.textAlign = 'center';
+    ctx.fillText(`${wm}m x ${hm}m`, (p0.x+p1.x)/2, Math.min(p0.y,p1.y) - 8);
+  }
+
+  // Transform overlay
+  document.getElementById('tf-zoom').textContent = ed.zoom.toFixed(2);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  EDITOR — Events
+// ═══════════════════════════════════════════════════════════════════════════════
+function setupEditorEvents() {
+  const c = ed.canvas;
+  let isPanning = false, panStartX, panStartY;
+
+  c.addEventListener('mousedown', e => {
+    const rect = c.getBoundingClientRect();
+    const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+    const w = screenToWorld(sx, sy);
+
+    // Middle mouse or space+click for panning
+    if (e.button === 1) { isPanning = true; panStartX = sx; panStartY = sy; e.preventDefault(); return; }
+
+    if (ed.tool === 'select' || ed.tool === 'move') {
+      // Check resize handles first
+      if (ed.selectedId && ed.tool === 'select') {
+        const handle = hitTestResizeHandle(sx, sy);
+        if (handle) { ed.resizing = true; ed.resizeHandle = handle; return; }
+      }
+      // Hit test entities
+      const hit = hitTestEntity(w.x, w.y);
+      if (hit) {
+        ed.selectedId = hit.id;
+        ed.dragging = true;
+        const pos = hit.position;
+        const bounds = hit.bounds;
+        if (bounds) {
+          const mn = bounds.min||[0,0,0];
+          ed.dragOffset = { x: w.x - (mn[0]||0), y: w.y - (mn[2]||0) };
+        } else if (pos) {
+          ed.dragOffset = { x: w.x - (pos[0]||0), y: w.y - (pos[2]||0) };
+        }
+        updatePropsPanel();
+        editorDraw();
+      } else { ed.selectedId = null; updatePropsPanel(); editorDraw(); }
+    } else if (ed.tool === 'resize') {
+      const hit = hitTestEntity(w.x, w.y);
+      if (hit) { ed.selectedId = hit.id; updatePropsPanel(); editorDraw(); }
+    } else if (ed.tool === 'room') {
+      ed.drawing = true; ed.drawStart = { x: snap(w.x), y: snap(w.y) }; ed.drawEnd = { ...ed.drawStart };
+    } else if (ed.tool === 'sensor' || ed.tool === 'thermostat' || ed.tool === 'damper' || ed.tool === 'ac') {
+      placePointEntity(ed.tool, snap(w.x), snap(w.y));
+    } else if (ed.tool === 'duct') {
+      placePointEntity('duct', snap(w.x), snap(w.y));
+    }
+  });
+
+  c.addEventListener('mousemove', e => {
+    const rect = c.getBoundingClientRect();
+    const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+    const w = screenToWorld(sx, sy);
+
+    document.getElementById('editor-coords').textContent = `X: ${w.x.toFixed(1)}  Y: ${w.y.toFixed(1)}`;
+    document.getElementById('tf-world').textContent = `${w.x.toFixed(1)}, ${w.y.toFixed(1)}`;
+    document.getElementById('tf-screen').textContent = `${sx.toFixed(0)}, ${sy.toFixed(0)}`;
+
+    if (isPanning) { ed.panX += sx - panStartX; ed.panY += sy - panStartY; panStartX = sx; panStartY = sy; editorDraw(); return; }
+    if (ed.drawing && ed.tool === 'room') { ed.drawEnd = { x: snap(w.x), y: snap(w.y) }; editorDraw(); return; }
+    if (ed.resizing && ed.selectedId) { handleResize(w); editorDraw(); return; }
+    if (ed.dragging && ed.selectedId) { handleDrag(w); editorDraw(); return; }
+
+    // Cursor
+    if (ed.tool === 'room') c.style.cursor = 'crosshair';
+    else if (ed.tool === 'select') {
+      const hit = hitTestEntity(w.x, w.y);
+      c.style.cursor = hit ? 'pointer' : 'default';
+      if (ed.selectedId && hitTestResizeHandle(sx, sy)) c.style.cursor = 'nwse-resize';
+    } else c.style.cursor = 'crosshair';
+  });
+
+  c.addEventListener('mouseup', async e => {
+    if (isPanning) { isPanning = false; return; }
+    if (ed.drawing && ed.tool === 'room' && ed.drawStart && ed.drawEnd) {
+      ed.drawing = false;
+      const x0 = Math.min(ed.drawStart.x, ed.drawEnd.x), z0 = Math.min(ed.drawStart.y, ed.drawEnd.y);
+      const x1 = Math.max(ed.drawStart.x, ed.drawEnd.x), z1 = Math.max(ed.drawStart.y, ed.drawEnd.y);
+      if (Math.abs(x1-x0) > 0.5 && Math.abs(z1-z0) > 0.5) {
+        await createRoomEntity(x0, z0, x1, z1);
+      }
+      ed.drawStart = null; ed.drawEnd = null;
+    }
+    if (ed.dragging) { ed.dragging = false; await saveDragResult(); }
+    if (ed.resizing) { ed.resizing = false; ed.resizeHandle = null; await saveDragResult(); }
+    editorDraw();
+  });
+
+  // Zoom
+  c.addEventListener('wheel', e => {
+    e.preventDefault();
+    const rect = c.getBoundingClientRect();
+    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+    const wBefore = screenToWorld(mx, my);
+    const factor = e.deltaY < 0 ? 1.1 : 0.9;
+    ed.zoom *= factor;
+    ed.zoom = Math.max(0.5, Math.min(200, ed.zoom));
+    const wAfter = screenToWorld(mx, my);
+    ed.panX += (wAfter.x - wBefore.x) * ed.zoom;
+    ed.panY += (wAfter.y - wBefore.y) * ed.zoom;
+    editorDraw();
+  }, { passive: false });
+
+  // Right-click pan
+  c.addEventListener('contextmenu', e => e.preventDefault());
+  c.addEventListener('mousedown', e => {
+    if (e.button === 2) { isPanning = true; const rect = c.getBoundingClientRect(); panStartX = e.clientX - rect.left; panStartY = e.clientY - rect.top; }
+  });
+
+  window.addEventListener('resize', () => { resizeEditorCanvas(); editorDraw(); });
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  EDITOR — Hit testing
+// ═══════════════════════════════════════════════════════════════════════════════
+function hitTestEntity(wx, wy) {
+  const fid = document.getElementById('editor-floor').value; if (!fid) return null;
+  // Check point entities first (smaller targets, priority)
+  for (const schema of ['sensor','thermostat','damper','ac_unit']) {
+    for (const e of descendantsOf(fid, schema)) {
+      const pos = e.position; if (!pos) continue;
+      const dx = wx - (pos[0]||0), dy = wy - (pos[2]||0);
+      if (Math.sqrt(dx*dx + dy*dy) < 1.5 / ed.zoom * 10) return e;
+    }
+  }
+  // Rooms
+  for (const r of childrenOfSchema(fid, 'room')) {
+    const b = r.bounds; if (!b) continue;
+    const mn = b.min||[0,0,0], mx = b.max||[10,10,10];
+    if (wx >= mn[0] && wx <= mx[0] && wy >= mn[2] && wy <= mx[2]) return r;
+  }
+  return null;
+}
+
+function hitTestResizeHandle(sx, sy) {
+  if (!ed.selectedId) return null;
+  const e = state.entities[ed.selectedId]; if (!e || !e.bounds) return null;
+  const mn = e.bounds.min||[0,0,0], mx = e.bounds.max||[10,10,10];
+  const corners = [
+    {name:'tl', wx:mn[0], wy:mn[2]}, {name:'tr', wx:mx[0], wy:mn[2]},
+    {name:'bl', wx:mn[0], wy:mx[2]}, {name:'br', wx:mx[0], wy:mx[2]}
+  ];
+  for (const c of corners) {
+    const sp = worldToScreen(c.wx, c.wy);
+    if (Math.abs(sx-sp.x)<8 && Math.abs(sy-sp.y)<8) return c.name;
+  }
+  return null;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  EDITOR — Drag & Resize
+// ═══════════════════════════════════════════════════════════════════════════════
+function handleDrag(w) {
+  const e = state.entities[ed.selectedId]; if (!e) return;
+  const nx = snap(w.x - (ed.dragOffset?.x || 0)), ny = snap(w.y - (ed.dragOffset?.y || 0));
+  if (e.bounds) {
+    const mn = e.bounds.min||[0,0,0], mx = e.bounds.max||[10,10,10];
+    const dw = mx[0]-mn[0], dh = mx[2]-mn[2];
+    e.bounds.min = [nx, mn[1], ny]; e.bounds.max = [nx+dw, mx[1], ny+dh];
+    if (e.position) { e.position = [nx+dw/2, e.position[1]||0, ny+dh/2]; }
+  } else if (e.position) {
+    e.position = [snap(w.x), e.position[1]||0, snap(w.y)];
+  }
+}
+
+function handleResize(w) {
+  const e = state.entities[ed.selectedId]; if (!e || !e.bounds) return;
+  const mn = e.bounds.min||[0,0,0], mx = e.bounds.max||[10,10,10];
+  const wx = snap(w.x), wy = snap(w.y);
+  const h = ed.resizeHandle;
+  if (h === 'tl') { e.bounds.min = [Math.min(wx,mx[0]-0.5), mn[1], Math.min(wy,mx[2]-0.5)]; }
+  else if (h === 'tr') { e.bounds.max = [Math.max(wx,mn[0]+0.5), mx[1], mx[2]]; e.bounds.min = [mn[0], mn[1], Math.min(wy,mx[2]-0.5)]; }
+  else if (h === 'bl') { e.bounds.min = [Math.min(wx,mx[0]-0.5), mn[1], mn[2]]; e.bounds.max = [mx[0], mx[1], Math.max(wy,mn[2]+0.5)]; }
+  else if (h === 'br') { e.bounds.max = [Math.max(wx,mn[0]+0.5), mx[1], Math.max(wy,mn[2]+0.5)]; }
+}
+
+async function saveDragResult() {
+  if (!ed.selectedId) return;
+  const e = state.entities[ed.selectedId]; if (!e) return;
+  const geom = {};
+  if (e.bounds) geom.bounds = { min: e.bounds.min, max: e.bounds.max };
+  if (e.position) geom.position = e.position;
+  await setGeometry(ed.selectedId, geom);
+  updatePropsPanel();
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  EDITOR — Create entities
+// ═══════════════════════════════════════════════════════════════════════════════
+let entityCounter = Date.now();
+async function createRoomEntity(x0, z0, x1, z1) {
+  const fid = document.getElementById('editor-floor').value; if (!fid) return;
+  const id = 'room-' + (++entityCounter);
+  const result = await createEntity({
+    id, schema: 'room', parent: fid, owner: '',
+    properties: { label: 'New Room', target_temp_c: 22, current_temp_c: 22, current_humidity: 50, current_co2_ppm: 400, current_occupancy: 0, comfort_score: 80, energy_mode: 'normal' },
+    bounds: { min: [x0, 0, z0], max: [x1, 3, z1] },
+    position: [(x0+x1)/2, 0, (z0+z1)/2]
+  });
+  // Also create a thermostat and damper for it
+  await createEntity({ id: 'therm-'+entityCounter, schema:'thermostat', parent:id, properties:{ setpoint_c:22, mode:'cool', hysteresis:0.5 }, position:[(x0+x1)/2, 1.5, z0+0.5] });
+  await createEntity({ id: 'damper-'+entityCounter, schema:'damper', parent:id, properties:{ position_pct:50, damper_type:'vav' }, position:[x0+0.5, 2.5, (z0+z1)/2] });
+  await fetchState();
+  ed.selectedId = id;
+  updatePropsPanel(); updateEntityList(); editorDraw();
+}
+
+async function placePointEntity(tool, wx, wy) {
+  const fid = document.getElementById('editor-floor').value; if (!fid) return;
+  // Find parent room at this position
+  let parent = fid;
+  for (const r of childrenOfSchema(fid, 'room')) {
+    const b = r.bounds; if (!b) continue;
+    const mn = b.min||[0,0,0], mx = b.max||[10,10,10];
+    if (wx >= mn[0] && wx <= mx[0] && wy >= mn[2] && wy <= mx[2]) { parent = r.id; break; }
+  }
+
+  const id = tool + '-' + (++entityCounter);
+  const schemaMap = { sensor:'sensor', thermostat:'thermostat', damper:'damper', ac:'ac_unit', duct:'hvac_duct' };
+  const schema = schemaMap[tool] || tool;
+
+  const props = {};
+  if (schema === 'sensor') {
+    const stype = document.getElementById('sensor-type-sel').value;
+    const unitMap = { temperature:'°C', humidity:'%', co2:'ppm', occupancy:'count', motion:'bool', pressure:'Pa', airflow:'CFM' };
+    const maxMap = { temperature:35, humidity:90, co2:1200, occupancy:50, motion:1, pressure:110000, airflow:500 };
+    Object.assign(props, { sensor_type:stype, reading:0, unit:unitMap[stype]||'', min_threshold:0, max_threshold:maxMap[stype]||100, battery_pct:100, protocol:'mqtt' });
+  } else if (schema === 'thermostat') {
+    Object.assign(props, { setpoint_c:22, mode:'cool', hysteresis:0.5 });
+  } else if (schema === 'damper') {
+    Object.assign(props, { position_pct:50, damper_type:'vav' });
+  } else if (schema === 'ac_unit') {
+    Object.assign(props, { mode:'cool', setpoint_c:22, capacity_btu:36000, current_power_w:0, cop:3.5, status:'idle', label:'New AC' });
+  } else if (schema === 'hvac_duct') {
+    Object.assign(props, { duct_type:'supply', diameter_mm:300, current_cfm:0, design_cfm:400, label:'Duct' });
+  }
+
+  await createEntity({ id, schema, parent, properties:props, position:[wx, 1.5, wy] });
+  if (schema === 'sensor' && parent !== fid) {
+    await createRelation(id, parent, 'monitors');
+  }
+  await fetchState();
+  ed.selectedId = id;
+  updatePropsPanel(); updateEntityList(); editorDraw();
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  EDITOR — Properties Panel
+// ═══════════════════════════════════════════════════════════════════════════════
+function updatePropsPanel() {
+  const empty = document.getElementById('props-empty'), content = document.getElementById('props-content');
+  if (!ed.selectedId || !state.entities[ed.selectedId]) { empty.style.display = 'block'; content.style.display = 'none'; return; }
+  empty.style.display = 'none'; content.style.display = 'block';
+  const e = state.entities[ed.selectedId];
+  document.getElementById('pe-id').value = e.id;
+  document.getElementById('pe-schema').value = e.schema_id || '';
+  document.getElementById('pe-label').value = propStr(e, 'label', '');
+
+  // Parent selector
+  const ps = document.getElementById('pe-parent');
+  ps.innerHTML = '<option value="">None</option>';
+  Object.values(state.entities).filter(x => x.id !== e.id).forEach(x => {
+    const o = document.createElement('option'); o.value = x.id; o.text = propStr(x,'label',x.id) + ' (' + x.schema_id + ')'; ps.appendChild(o);
+  });
+  ps.value = e.parent_id || '';
+
+  // Bounds
+  if (e.bounds) {
+    const mn = e.bounds.min||[0,0,0], mx = e.bounds.max||[0,0,0];
+    document.getElementById('pe-bminx').value = mn[0]||0; document.getElementById('pe-bminy').value = mn[1]||0; document.getElementById('pe-bminz').value = mn[2]||0;
+    document.getElementById('pe-bmaxx').value = mx[0]||0; document.getElementById('pe-bmaxy2').value = mx[1]||0; document.getElementById('pe-bmaxz').value = mx[2]||0;
+  }
+  // Position
+  if (e.position) {
+    document.getElementById('pe-px').value = e.position[0]||0; document.getElementById('pe-py').value = e.position[1]||0; document.getElementById('pe-pz').value = e.position[2]||0;
+  }
+
+  // Custom properties
+  const propsList = document.getElementById('pe-props-list');
+  propsList.innerHTML = '';
+  if (e.properties) {
+    Object.entries(e.properties).forEach(([k, v]) => {
+      if (k === 'label') return;
+      const val = typeof v === 'object' ? (v.value !== undefined ? v.value : JSON.stringify(v)) : v;
+      propsList.innerHTML += `<div class="prop-row"><label>${k}</label><input type="text" value="${val}" data-prop="${k}" onchange="saveCustomProp('${k}', this.value)"></div>`;
+    });
+  }
+  updateEntityList();
+}
+
+async function savePropEdit() {
+  if (!ed.selectedId) return;
+  const label = document.getElementById('pe-label').value;
+  if (label) await setProperty(ed.selectedId, { label });
+  await fetchState();
+  editorDraw();
+}
+
+async function saveGeomEdit() {
+  if (!ed.selectedId) return;
+  const geom = {
+    bounds: { min: [+document.getElementById('pe-bminx').value, +document.getElementById('pe-bminy').value, +document.getElementById('pe-bminz').value],
+              max: [+document.getElementById('pe-bmaxx').value, +document.getElementById('pe-bmaxy2').value, +document.getElementById('pe-bmaxz').value] },
+    position: [+document.getElementById('pe-px').value, +document.getElementById('pe-py').value, +document.getElementById('pe-pz').value]
+  };
+  await setGeometry(ed.selectedId, geom);
+  await fetchState();
+  editorDraw();
+}
+
+async function saveParentEdit() {
+  if (!ed.selectedId) return;
+  // Parent change requires re-creation — just update locally for now
+  // The server doesn't have a parent-change endpoint, so we note this
+}
+
+async function saveCustomProp(key, value) {
+  if (!ed.selectedId) return;
+  const num = parseFloat(value);
+  const props = {};
+  props[key] = isNaN(num) ? value : num;
+  await setProperty(ed.selectedId, props);
+  await fetchState();
+  editorDraw();
+}
+
+async function deleteSelectedEntity() {
+  if (!ed.selectedId) return;
+  if (!confirm('Delete ' + ed.selectedId + '?')) return;
+  await deleteEntity(ed.selectedId);
+  ed.selectedId = null;
+  await fetchState();
+  updatePropsPanel(); updateEntityList(); editorDraw();
+}
+
+async function duplicateSelectedEntity() {
+  if (!ed.selectedId) return;
+  const e = state.entities[ed.selectedId]; if (!e) return;
+  const newId = e.schema_id + '-' + (++entityCounter);
+  const data = { id: newId, schema: e.schema_id, parent: e.parent_id || '', properties: {} };
+  if (e.properties) Object.entries(e.properties).forEach(([k,v]) => { data.properties[k] = typeof v === 'object' ? v.value : v; });
+  if (e.bounds) {
+    const mn = e.bounds.min||[0,0,0], mx = e.bounds.max||[0,0,0];
+    data.bounds = { min: [mn[0]+2, mn[1], mn[2]], max: [mx[0]+2, mx[1], mx[2]] };
+  }
+  if (e.position) data.position = [e.position[0]+2, e.position[1], e.position[2]];
+  await createEntity(data);
+  await fetchState();
+  ed.selectedId = newId;
+  updatePropsPanel(); updateEntityList(); editorDraw();
+}
+
+function updateEntityList() {
+  const fid = document.getElementById('editor-floor').value;
+  const list = document.getElementById('editor-entity-list');
+  if (!fid) { list.innerHTML = '<div style="color:var(--fg3);font-size:12px;padding:10px 0">Select a floor</div>'; return; }
+  const ents = descendantsOf(fid);
+  const rooms = ents.filter(e => e.schema_id === 'room');
+  const others = ents.filter(e => e.schema_id !== 'room');
+  const iconMap = { room:'&#9634;', sensor:'&#9673;', thermostat:'&#127777;', damper:'&#9649;', ac_unit:'&#10052;', hvac_duct:'&#8943;', air_handler:'&#9881;', light:'&#128161;' };
+  const colorMap = { room:'var(--accent)', sensor:'var(--red)', thermostat:'var(--orange)', damper:'var(--purple)', ac_unit:'var(--blue)', hvac_duct:'var(--cyan)', light:'var(--orange)' };
+
+  let html = '';
+  [...rooms, ...others].forEach(e => {
+    const sel = ed.selectedId === e.id ? ' sel' : '';
+    const icon = iconMap[e.schema_id] || '&#9679;';
+    const col = colorMap[e.schema_id] || 'var(--fg3)';
+    html += `<div class="ent-list-item${sel}" onclick="editorSelect('${e.id}')">
+      <div class="ent-icon" style="background:${col}20;color:${col}">${icon}</div>
+      <span class="ent-name">${propStr(e,'label',e.id)}</span>
+      <span class="ent-type">${e.schema_id}</span>
+    </div>`;
+  });
+  list.innerHTML = html || '<div style="color:var(--fg3);font-size:12px;padding:10px 0">No entities</div>';
+}
+
+function editorSelect(id) { ed.selectedId = id; updatePropsPanel(); editorDraw(); }
+function setEditorTool(t) { ed.tool = t; document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active')); const btn = document.getElementById('tool-'+t); if(btn) btn.classList.add('active'); }
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  SENSORS PAGE
+// ═══════════════════════════════════════════════════════════════════════════════
+let sensorFilter = 'all';
+function setSensorFilter(f) { sensorFilter = f; renderSensorsPage(); }
+
+function renderSensorsPage() {
+  const container = document.getElementById('sensors-grid');
+  if (!container) return;
+  const sensors = entsBySchema('sensor');
+  const sensorColors = {temperature:'#ef4444', humidity:'#3b82f6', co2:'#f59e0b', occupancy:'#22c55e', motion:'#a78bfa', pressure:'#94a3b8', airflow:'#06b6d4'};
+  const sensorIcons = {temperature:'&#127777;', humidity:'&#128167;', co2:'&#127811;', occupancy:'&#128100;', motion:'&#128694;', pressure:'&#8597;', airflow:'&#127744;'};
+  const sensorUnits = {temperature:'°C', humidity:'%', co2:'ppm', occupancy:'count', motion:'', pressure:'Pa', airflow:'CFM'};
+
+  const byType = {};
+  sensors.forEach(s => { const t = propStr(s, 'sensor_type', 'unknown'); if (!byType[t]) byType[t] = []; byType[t].push(s); });
+  const totalAlerts = sensors.filter(e => { const r = prop(e,'reading',0), mx = prop(e,'max_threshold',0); return mx > 0 && r > mx; }).length;
+
+  let html = '';
+
+  // Compact summary bar
+  html += '<div style="display:flex;align-items:center;gap:16px;margin-bottom:16px;flex-wrap:wrap">';
+  html += `<div style="font-size:13px;color:var(--fg2)"><b style="color:var(--fg);font-size:18px">${sensors.length}</b> sensors</div>`;
+  html += `<div style="font-size:13px;color:var(--fg2)">${totalAlerts > 0 ? `<span style="color:var(--red);font-weight:600">${totalAlerts} alert${totalAlerts>1?'s':''}</span>` : '<span style="color:var(--green)">All normal</span>'}</div>`;
+  html += '<div style="flex:1"></div>';
+  // Filter pills
+  html += '<div style="display:flex;gap:4px;background:var(--bg-input);border-radius:var(--radius-sm);padding:3px">';
+  html += `<button class="trail-btn${sensorFilter==='all'?' active':''}" onclick="setSensorFilter('all')">All</button>`;
+  Object.keys(byType).forEach(type => {
+    const col = sensorColors[type] || '#94a3b8';
+    html += `<button class="trail-btn${sensorFilter===type?' active':''}" onclick="setSensorFilter('${type}')" style="display:flex;align-items:center;gap:4px"><span style="width:6px;height:6px;border-radius:50%;background:${col};display:inline-block"></span>${type}</button>`;
+  });
+  html += '</div></div>';
+
+  // Sensor cards grid
+  const filtered = sensorFilter === 'all' ? sensors : sensors.filter(s => propStr(s,'sensor_type','') === sensorFilter);
+  html += '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;max-height:calc(100vh - 240px);overflow-y:auto;padding-right:4px">';
+  filtered.forEach(s => {
+    const type = propStr(s, 'sensor_type', '?');
+    const reading = prop(s, 'reading', 0);
+    const unit = propStr(s, 'unit', sensorUnits[type] || '');
+    const maxT = prop(s, 'max_threshold', 0);
+    const status = propStr(s, 'status', 'unknown');
+    const battery = prop(s, 'battery_pct', 0);
+    const alert = maxT > 0 && reading > maxT;
+    const col = sensorColors[type] || '#94a3b8';
+    const icon = sensorIcons[type] || '&#9673;';
+    const room = state.entities[s.parent_id];
+    const roomLabel = room ? propStr(room, 'label', s.parent_id) : s.parent_id;
+    const pct = maxT > 0 ? Math.min(100, (reading / maxT) * 100) : 50;
+    const barCol = alert ? 'var(--red)' : pct > 75 ? 'var(--orange)' : col;
+
+    html += `<div class="card" style="padding:14px;cursor:pointer;border-left:3px solid ${col};${alert?'border-color:var(--red);background:rgba(239,68,68,.04)':''}" onclick="selectRoom('${s.parent_id}')">`;
+    html += `<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">`;
+    html += `<div style="display:flex;align-items:center;gap:8px"><span style="font-size:16px">${icon}</span><div><div style="font-size:13px;font-weight:600">${roomLabel}</div><div style="font-size:10px;color:var(--fg3);text-transform:capitalize">${type}</div></div></div>`;
+    html += `<span style="width:8px;height:8px;border-radius:50%;background:${status==='online'?'var(--green)':'var(--red)'}"></span></div>`;
+    html += `<div style="font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;${alert?'color:var(--red)':''}">${reading.toFixed(1)}<span style="font-size:12px;font-weight:400;color:var(--fg3);margin-left:4px">${unit}</span></div>`;
+    // Progress bar
+    html += `<div style="height:3px;border-radius:2px;background:var(--bg-input);margin:8px 0 4px;overflow:hidden"><div style="height:100%;width:${pct}%;background:${barCol};border-radius:2px;transition:width .3s"></div></div>`;
+    html += `<div style="display:flex;justify-content:space-between;font-size:10px;color:var(--fg3)">`;
+    html += `<span>${maxT > 0 ? 'Threshold: '+maxT.toFixed(0) : 'No threshold'}</span>`;
+    html += `<span>${type==='motion'?'':battery.toFixed(0)+'% batt'}</span></div>`;
+    html += '</div>';
+  });
+  html += '</div>';
+  container.innerHTML = html;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  BLUEPRINT LOADER
+// ═══════════════════════════════════════════════════════════════════════════════
+function loadBlueprint(event) {
+  const file = event.target.files[0]; if (!file) return;
+  const img = new Image();
+  img.onload = () => { ed.blueprint = img; editorDraw(); };
+  img.src = URL.createObjectURL(file);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  ALERTS PAGE
+// ═══════════════════════════════════════════════════════════════════════════════
+let cachedEvents = [];
+async function pollAlertsPage() {
+  try {
+    cachedEvents = await fetchEvents();
+  } catch(e) {}
+  renderAlertsPage();
+}
+
+function renderAlertsPage() {
+  const events = cachedEvents || [];
+  const critical = events.filter(e => {const t = e.type||e.event_type||''; return t.includes('alarm')||t.includes('critical');});
+  const warnings = events.filter(e => {const t = e.type||e.event_type||''; return t.includes('warn')||t.includes('threshold');});
+  const info = events.filter(e => !critical.includes(e) && !warnings.includes(e));
+
+  document.getElementById('alerts-active-count').textContent = critical.length + warnings.length;
+  const sub = document.getElementById('alerts-active-sub');
+  if (critical.length > 0) { sub.textContent = critical.length + ' critical'; sub.className = 'sub warn'; }
+  else { sub.textContent = 'All clear'; sub.className = 'sub good'; }
+  document.getElementById('alerts-critical-count').textContent = critical.length;
+  document.getElementById('alerts-warn-count').textContent = warnings.length;
+  document.getElementById('alerts-total-count').textContent = events.length;
+  document.getElementById('alerts-badge').textContent = critical.length + warnings.length;
+
+  // Active alerts list
+  const activeList = document.getElementById('alerts-active-list');
+  const active = [...critical, ...warnings];
+  if (!active.length) {
+    activeList.innerHTML = '<div style="padding:40px;text-align:center;color:var(--fg3)"><div style="font-size:32px;margin-bottom:8px">&#10003;</div><div>No active alerts</div></div>';
+  } else {
+    activeList.innerHTML = active.map(ev => {
+      const type = ev.type||ev.event_type||'info';
+      const sev = type.includes('alarm')||type.includes('critical')?'critical':'warning';
+      const entity = state.entities[ev.entity_id];
+      const entityLabel = entity ? propStr(entity,'label',ev.entity_id) : ev.entity_id||'';
+      return `<div class="alert-card ${sev}" style="cursor:pointer" onclick="${ev.entity_id?`selectRoom('${ev.entity_id}')`:''}">
+        <div class="alert-icon-b">${sev==='critical'?'&#9888;':'&#9650;'}</div>
+        <div style="flex:1">
+          <div class="alert-title">${ev.description||ev.message||type}</div>
+          <div class="alert-desc">${entityLabel}</div>
+        </div>
+        <div style="font-size:10px;color:var(--fg3);white-space:nowrap">${ev.ts ? timeSince(ev.ts) : ''}</div>
+      </div>`;
+    }).join('');
+  }
+
+  // History
+  const histList = document.getElementById('alerts-history-list');
+  if (!events.length) {
+    histList.innerHTML = '<div style="padding:40px;text-align:center;color:var(--fg3)">No events recorded</div>';
+  } else {
+    histList.innerHTML = events.slice(0, 50).map(ev => {
+      const type = ev.type||ev.event_type||'info';
+      const sev = type.includes('alarm')||type.includes('critical')?'critical':type.includes('warn')||type.includes('threshold')?'warning':'info';
+      return `<div class="alert-card ${sev}" style="padding:10px;margin-bottom:4px">
+        <div class="alert-icon-b" style="width:24px;height:24px;font-size:11px">${sev==='critical'?'&#9888;':sev==='warning'?'&#9650;':'&#8505;'}</div>
+        <div style="flex:1;min-width:0">
+          <div style="font-size:12px;font-weight:500">${ev.description||ev.message||type}</div>
+          <div style="font-size:10px;color:var(--fg3);margin-top:2px">${ev.entity_id||''}</div>
+        </div>
+        <div style="font-size:10px;color:var(--fg3);white-space:nowrap">${ev.ts ? timeSince(ev.ts) : ''}</div>
+      </div>`;
+    }).join('');
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  HELPERS
+// ═══════════════════════════════════════════════════════════════════════════════
+function timeSince(ts) {
+  const s = Math.floor((Date.now() - ts) / 1000);
+  if (s < 60) return s + 's ago';
+  if (s < 3600) return Math.floor(s/60) + 'm ago';
+  if (s < 86400) return Math.floor(s/3600) + 'h ago';
+  return Math.floor(s/86400) + 'd ago';
+}
+
+function esc(s) {
+  if (!s) return '';
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function escapeHtml(text) {
+  const d = document.createElement('div');
+  d.textContent = text;
+  return d.innerHTML;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  3D STANDALONE PAGE
+// ═══════════════════════════════════════════════════════════════════════════════
+let threePageInited = false;
+function init3DPage() {
+  const container = document.getElementById('three-container-full');
+  if (!container) return;
+  // Populate floor selector
+  const sel = document.getElementById('sel-floor-3d');
+  const bid = document.getElementById('sel-building').value;
+  const floors = childrenOfSchema(bid, 'floor').sort((a,b) => prop(a,'level') - prop(b,'level'));
+  if (sel.options.length <= 1) {
+    sel.innerHTML = '<option value="">All Floors</option>';
+    floors.forEach(f => { const o = document.createElement('option'); o.value = f.id; o.text = propStr(f,'label',f.id); sel.appendChild(o); });
+  }
+
+  if (!threePageInited) {
+    threePageInited = true;
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(isDark() ? 0x0b0f19 : 0xe8ecf2);
+    camera = new THREE.PerspectiveCamera(50, container.clientWidth / Math.max(1,container.clientHeight), 0.1, 500);
+    camera.position.set(60, 50, 60);
+    camera.lookAt(0, 0, 0);
+    renderer = new THREE.WebGLRenderer({antialias: true});
+    renderer.setSize(container.clientWidth, Math.max(400, container.clientHeight));
+    renderer.setPixelRatio(devicePixelRatio);
+    container.appendChild(renderer.domElement);
+    controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.1;
+    scene.add(new THREE.AmbientLight(0x404060, 1.5));
+    const d = new THREE.DirectionalLight(0xffffff, 1);
+    d.position.set(30, 50, 20);
+    scene.add(d);
+    scene.add(new THREE.GridHelper(100, 50, 0x1e293b, 0x111827));
+    (function anim3d(){requestAnimationFrame(anim3d);if(controls)controls.update();if(renderer&&currentPage==='3d')renderer.render(scene,camera)})();
+  }
+  update3DView();
+}
+
+function reset3DCamera() {
+  if (camera) { camera.position.set(60, 50, 60); camera.lookAt(0, 0, 0); }
+  if (controls) controls.reset();
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  POLL
+// ═══════════════════════════════════════════════════════════════════════════════
+async function poll() {
+  await Promise.all([fetchState(), fetchDashboard()]);
+  populateSelectors();
+  updateMetrics(); renderHeatmap(); renderZoneStatus(); updateOccupancy(); renderEnergyChart(); renderFloorSummary();
+  if (selectedRoom) updateDetailPanel();
+  if (currentView === '3d') update3DView();
+  if (currentPage === 'editor') { updateEntityList(); editorDraw(); }
+  if (currentPage === 'sensors') { renderSensorsPage(); }
+  if (currentPage === 'alerts') { pollAlertsPage(); }
+  if (currentPage === '3d') { update3DView(); }
+  // Delegate module polling
+  SurdsModules.handlePoll(currentPage);
+  const events = await fetchEvents();
+  renderAlerts(events);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  INIT
+// ═══════════════════════════════════════════════════════════════════════════════
+async function init() {
+  await SurdsModules.loadModules();
+  SurdsModules.injectNav();
+  SurdsModules.injectPages();
+  SurdsModules.initAll();
+  await poll();
+  setInterval(poll, 2000);
+  window.addEventListener('resize', () => { renderHeatmap(); if (currentPage==='editor') { resizeEditorCanvas(); editorDraw(); } if (renderer) { const c=currentPage==='3d'?document.getElementById('three-container-full'):document.getElementById('three-container'); if(c&&c.clientWidth>0){renderer.setSize(c.clientWidth,c.clientHeight);camera.aspect=c.clientWidth/c.clientHeight;camera.updateProjectionMatrix();} } });
+}
+init();
+</script>
+</body>
+</html>
